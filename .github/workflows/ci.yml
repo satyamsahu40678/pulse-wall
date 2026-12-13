@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "checkpoint/**"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  core-tests:
+    name: Build and test core engine (Windows)
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore
+        run: dotnet restore PulseWall.sln
+
+      - name: Build
+        run: dotnet build PulseWall.sln --configuration Release --no-restore
+
+      - name: Test
+        run: dotnet test PulseWall.sln --configuration Release --no-build --logger "console;verbosity=normal"
