@@ -6,22 +6,32 @@ PulseWall is a local-first Windows application. Audio capture, analysis, animati
 
 ## Runtime pipeline
 
-Windows audio endpoint -> WASAPI loopback capture (NAudio) -> PCM frame queue -> PulseWall.Core spectrum analysis -> smoothing / idle generator -> GPU visualizer -> desktop wallpaper host.
+Windows render endpoint -> WASAPI loopback capture (NAudio) -> float32 frame copy -> bounded packet channel -> PulseWall.Core spectrum analysis -> smoothing / idle generator -> GPU visualizer -> desktop wallpaper host.
 
 ## Projects
 
-- PulseWall.Core: DSP and visualization data models, independent of Windows UI.
-- PulseWall.Audio (next checkpoint): WASAPI loopback capture and endpoint lifecycle.
-- PulseWall.Rendering (planned): GPU-backed spectrum, waveform, and circular visualizers.
-- PulseWall.Windows (planned): WinUI 3 control app and desktop wallpaper host integration.
-- PulseWall.Core.Tests: DSP and idle-animation unit tests.
+- `PulseWall.Core`: DSP and visualization data models, independent of Windows UI.
+- `PulseWall.Audio`: WASAPI loopback capture, output endpoint discovery, packet framing, and silence-frame generation.
+- `PulseWall.AudioProbe`: console utility for validating real Windows audio capture before the UI exists.
+- `PulseWall.Rendering` (planned): GPU-backed spectrum, waveform, and circular visualizers.
+- `PulseWall.Windows` (planned): WinUI 3 control app and desktop wallpaper host integration.
+- `PulseWall.Core.Tests` and `PulseWall.Audio.Tests`: automated DSP and packet-conversion tests.
 
 ## Technology decisions
 
 - .NET 10 LTS for the shared application/runtime baseline.
 - WinUI 3 / Windows App SDK for the native Windows control experience.
-- NAudio 3.x for system-wide WASAPI loopback, so Spotify, browsers, games, and other players are treated equally.
+- NAudio 3 / `NAudio.Wasapi` for Windows system-output loopback.
+- Request 48 kHz, stereo float32 from the shared audio engine to keep the DSP boundary stable.
 - Keep DSP independent of both UI and audio-device implementation.
+
+## Audio capture behavior
+
+- Loopback capture reads the audio mix from one Windows render endpoint. It does not identify a specific player.
+- The capture callback copies its transient native buffer into a managed packet and never blocks on rendering.
+- A bounded channel prevents unbounded memory growth if rendering falls behind.
+- A silence monitor emits zero-valued frames when WASAPI stops producing packets during silence.
+- Endpoint loss is surfaced as a fault; the UI can let the user select another active endpoint and restart capture.
 
 ## Important desktop integration risk
 
