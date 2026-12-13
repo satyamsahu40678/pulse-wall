@@ -1,0 +1,17 @@
+**/bin/
+**/obj/
+**/TestResults/
+.vs/
+.idea/
+*.user
+*.suo
+artifacts/
+*.msix
+*.msixbundle
+*.appx
+*.appxbundle
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db
