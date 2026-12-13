@@ -5,13 +5,10 @@ namespace PulseWall.Audio.Tests;
 public sealed class AudioCaptureOptionsTests
 {
     [Fact]
-    public void DefaultOptionsAreAccepted()
+    public async Task DefaultOptionsAreAccepted()
     {
-        var options = new AudioCaptureOptions();
-
-        var exception = Record.Exception(() => options.ValidateForTest());
-
-        Assert.Null(exception);
+        await using var capture = new WasapiLoopbackCaptureService(new AudioCaptureOptions());
+        Assert.Equal(AudioCaptureState.Stopped, capture.State);
     }
 
     [Theory]
@@ -20,7 +17,7 @@ public sealed class AudioCaptureOptionsTests
     public void RejectsUnsupportedSampleRates(int sampleRate)
     {
         var options = new AudioCaptureOptions { SampleRate = sampleRate };
-        Assert.Throws<ArgumentOutOfRangeException>(() => options.ValidateForTest());
+        Assert.Throws<ArgumentOutOfRangeException>(() => new WasapiLoopbackCaptureService(options));
     }
 
     [Theory]
@@ -29,24 +26,13 @@ public sealed class AudioCaptureOptionsTests
     public void RejectsChannelCountsOtherThanMonoOrStereo(int channels)
     {
         var options = new AudioCaptureOptions { Channels = channels };
-        Assert.Throws<ArgumentOutOfRangeException>(() => options.ValidateForTest());
+        Assert.Throws<ArgumentOutOfRangeException>(() => new WasapiLoopbackCaptureService(options));
     }
 
     [Fact]
     public void RejectsBlankExplicitDeviceIds()
     {
         var options = new AudioCaptureOptions { DeviceId = " " };
-        Assert.Throws<ArgumentException>(() => options.ValidateForTest());
-    }
-}
-
-internal static class AudioCaptureOptionsTestExtensions
-{
-    public static void ValidateForTest(this AudioCaptureOptions options)
-    {
-        var constructor = typeof(WasapiLoopbackCaptureService)
-            .GetConstructor(new[] { typeof(AudioCaptureOptions) });
-        Assert.NotNull(constructor);
-        _ = constructor!.Invoke(new object[] { options });
+        Assert.Throws<ArgumentException>(() => new WasapiLoopbackCaptureService(options));
     }
 }
