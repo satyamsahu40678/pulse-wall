@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <RootNamespace>PulseWall.Audio</RootNamespace>
+    <AssemblyName>PulseWall.Audio</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="NAudio.Wasapi" />
+    <ProjectReference Include="..\PulseWall.Core\PulseWall.Core.csproj" />
+  </ItemGroup>
+</Project>

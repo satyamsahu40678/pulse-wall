@@ -11,8 +11,8 @@ permissions:
   contents: read
 
 jobs:
-  core-tests:
-    name: Build and test core engine (Windows)
+  build-and-test:
+    name: Build and test PulseWall (Windows)
     runs-on: windows-latest
     steps:
       - name: Check out source
