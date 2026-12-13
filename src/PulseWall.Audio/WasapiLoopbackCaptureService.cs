@@ -72,6 +72,10 @@ public sealed class WasapiLoopbackCaptureService : IAsyncDisposable
             recorder.RecordingStopped += OnRecordingStopped;
             _recorder = recorder;
 
+            // Resource cleanup marks the service as stopping; clear the guard before
+            // the native capture thread starts delivering packets.
+            Interlocked.Exchange(ref _isStopping, 0);
+
             try
             {
                 recorder.StartRecording();
