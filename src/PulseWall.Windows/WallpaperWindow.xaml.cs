@@ -82,7 +82,7 @@ public sealed partial class WallpaperWindow : Window
         return attached;
     }
 
-    private void WallpaperCanvas_Draw(object sender, CanvasDrawEventArgs args)
+    private void WallpaperCanvas_Draw(CanvasControl sender, CanvasDrawEventArgs args)
     {
         var width = (float)WallpaperCanvas.ActualWidth;
         var height = (float)WallpaperCanvas.ActualHeight;

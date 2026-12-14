@@ -300,7 +300,7 @@ public sealed partial class MainWindow : Window
             SignalHint.Text = "Remove the wallpaper before changing the audio output device.";
     }
 
-    private void PreviewCanvas_Draw(object sender, Microsoft.Graphics.Canvas.UI.Xaml.CanvasDrawEventArgs args)
+    private void PreviewCanvas_Draw(CanvasControl sender, CanvasDrawEventArgs args)
     {
         var width = (float)PreviewCanvas.ActualWidth;
         var height = (float)PreviewCanvas.ActualHeight;
