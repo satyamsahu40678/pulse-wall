@@ -17,17 +17,35 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v4
-
       - name: Install .NET 10 SDK
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-
       - name: Restore
         run: dotnet restore PulseWall.sln
-
       - name: Build
         run: dotnet build PulseWall.sln --configuration Release --no-restore
-
       - name: Test
         run: dotnet test PulseWall.sln --configuration Release --no-build --logger "console;verbosity=normal"
+
+  package-windows-x64:
+    name: Publish PulseWall.exe (Windows x64)
+    runs-on: windows-latest
+    needs: build-and-test
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Install .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Build single-file package
+        shell: pwsh
+        run: ./scripts/package.ps1
+      - name: Upload PulseWall Windows package
+        uses: actions/upload-artifact@v4
+        with:
+          name: PulseWall-Windows-x64
+          path: artifacts/PulseWall-win-x64.zip
+          if-no-files-found: error
+          retention-days: 30
