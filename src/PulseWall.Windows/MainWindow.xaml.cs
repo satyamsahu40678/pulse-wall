@@ -31,6 +31,7 @@ public sealed partial class MainWindow : Window
     private bool _isBusy;
     private bool _isClosing;
     private bool _isInitializing = true;
+    private DateTimeOffset _captureStartedAtUtc = DateTimeOffset.MinValue;
 
     public MainWindow(bool restoreWallpaperOnStartup = false)
     {
@@ -126,20 +127,59 @@ public sealed partial class MainWindow : Window
             ? "IDLE"
             : $"{20d * Math.Log10(snapshot.Rms):0.0} dB";
 
+        if (_capture?.State == AudioCaptureState.Faulted)
+        {
+            StatusText.Text = "AUDIO ERROR";
+            StatusIndicator.Fill = new SolidColorBrush(Color.FromArgb(255, 255, 145, 110));
+            SignalHint.Text = _capture.LastError ?? "The audio endpoint stopped unexpectedly.";
+            AudioDiagnosticsText.Text = "WASAPI capture faulted. Check the selected output and re-apply the wallpaper.";
+        }
+        else if (_capture?.State == AudioCaptureState.Capturing)
+        {
+            var packetCount = _capture.PacketsReceived;
+            var lastPacket = _capture.LastPacketAtUtc;
+
+            if (packetCount == 0)
+            {
+                var waitSeconds = _captureStartedAtUtc == DateTimeOffset.MinValue
+                    ? 0d
+                    : (now - _captureStartedAtUtc).TotalSeconds;
+                AudioDiagnosticsText.Text = $"0 real audio packets · {_capture.ActiveSampleRate} Hz · waiting for sound";
+
+                if (waitSeconds >= 2d)
+                {
+                    SignalHint.Text = $"Capture is open on {_capture.DeviceName ?? "the selected output"}, but Windows has not sent audio packets. Confirm music is routed to this exact output device.";
+                }
+            }
+            else
+            {
+                var packetAgeMs = lastPacket is null
+                    ? double.PositiveInfinity
+                    : (now - lastPacket.Value).TotalMilliseconds;
+                AudioDiagnosticsText.Text = $"{packetCount:N0} real packets · {_capture.ActiveSampleRate} Hz · RMS {_capture.LastPacketRms:0.000} · last {packetAgeMs:0} ms ago";
+
+                if (packetAgeMs > 2_000)
+                    SignalHint.Text = "No fresh audio packet recently. Check the selected Windows output device and per-app audio routing.";
+                else if (_wallpaperWindow?.IsAttached == true)
+                    SignalHint.Text = "Live system audio is reaching PulseWall.";
+            }
+        }
+        else
+        {
+            AudioDiagnosticsText.Text = "No WASAPI capture running";
+        }
+
         if (_wallpaperWindow?.IsAttached == true)
         {
             var displayCount = _wallpaperWindow.MonitorCount;
             StatusText.Text = snapshot.IsIdle ? "WALLPAPER ACTIVE" : "LIVE WALLPAPER";
             StatusIndicator.Fill = new SolidColorBrush(Color.FromArgb(255, 82, 225, 196));
             DisplaySummary.Text = displayCount <= 1
-                ? "Wallpaper active on 1 display"
-                : $"Wallpaper spans {displayCount} displays";
-        }
-        else if (_capture?.State == AudioCaptureState.Faulted)
-        {
-            StatusText.Text = "AUDIO ERROR";
-            StatusIndicator.Fill = new SolidColorBrush(Color.FromArgb(255, 255, 145, 110));
-            SignalHint.Text = _capture.LastError ?? "The audio endpoint stopped unexpectedly.";
+                ? $"Wallpaper active · {_wallpaperWindow.HostMode}"
+                : $"Wallpaper spans {displayCount} displays · {_wallpaperWindow.HostMode}";
+
+            if (!string.IsNullOrWhiteSpace(_wallpaperWindow.LastAttachError))
+                SignalHint.Text = $"Wallpaper re-attach: {_wallpaperWindow.LastAttachError}";
         }
         else
         {
@@ -208,6 +248,7 @@ public sealed partial class MainWindow : Window
             {
                 var wallpaper = new WallpaperWindow(_visualizer, _style);
                 wallpaper.Activate();
+                await wallpaper.WaitUntilReadyAsync();
 
                 if (!wallpaper.TryAttachToDesktop(out var attachError))
                 {
@@ -274,6 +315,8 @@ public sealed partial class MainWindow : Window
         try
         {
             await capture.StartAsync(cancellation.Token);
+            _captureStartedAtUtc = DateTimeOffset.UtcNow;
+            AudioDiagnosticsText.Text = $"Opened {capture.DeviceName} · {capture.ActiveSampleRate} Hz float32";
             var token = cancellation.Token;
             _captureReader = Task.Run(async () =>
             {
@@ -361,6 +404,7 @@ public sealed partial class MainWindow : Window
         }
 
         cancellation?.Dispose();
+        _captureStartedAtUtc = DateTimeOffset.MinValue;
     }
 
     private void DeviceComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
