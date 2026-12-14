@@ -345,11 +345,11 @@ public sealed class WasapiLoopbackCaptureService : IAsyncDisposable
             try
             {
                 recorder.StopRecording();
-                await recorder.DisposeAsync().ConfigureAwait(false);
             }
             finally
             {
-                // Disposal runs even when Windows reports an endpoint error during shutdown.
+                // Always release the native audio client even if StopRecording reports an endpoint error.
+                await recorder.DisposeAsync().ConfigureAwait(false);
             }
         }
 

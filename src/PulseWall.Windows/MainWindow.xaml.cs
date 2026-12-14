@@ -248,23 +248,29 @@ public sealed partial class MainWindow : Window
             {
                 var wallpaper = new WallpaperWindow(_visualizer, _style);
                 wallpaper.Activate();
-                await wallpaper.WaitUntilReadyAsync();
 
-                if (!wallpaper.TryAttachToDesktop(out var attachError))
+                try
+                {
+                    await wallpaper.WaitUntilReadyAsync();
+
+                    if (!wallpaper.TryAttachToDesktop(out var attachError))
+                        throw new InvalidOperationException(attachError);
+
+                    _wallpaperWindow = wallpaper;
+                    wallpaper.Closed += (_, _) =>
+                    {
+                        if (ReferenceEquals(_wallpaperWindow, wallpaper))
+                        {
+                            _wallpaperWindow = null;
+                            RemoveButton.IsEnabled = false;
+                        }
+                    };
+                }
+                catch
                 {
                     wallpaper.Close();
-                    throw new InvalidOperationException(attachError);
+                    throw;
                 }
-
-                _wallpaperWindow = wallpaper;
-                wallpaper.Closed += (_, _) =>
-                {
-                    if (ReferenceEquals(_wallpaperWindow, wallpaper))
-                    {
-                        _wallpaperWindow = null;
-                        RemoveButton.IsEnabled = false;
-                    }
-                };
             }
 
             RemoveButton.IsEnabled = true;
