@@ -8,7 +8,7 @@ namespace PulseWall.Audio;
 
 /// <summary>
 /// Captures the selected Windows render endpoint's system mix using WASAPI loopback.
-/// The audio callback only copies packets into a bounded channel; DSP work belongs downstream.
+/// Audio callbacks only copy packets and update small diagnostics; DSP runs downstream.
 /// </summary>
 public sealed class WasapiLoopbackCaptureService : IAsyncDisposable
 {
@@ -22,6 +22,12 @@ public sealed class WasapiLoopbackCaptureService : IAsyncDisposable
 
     private long _lastPacketTimestamp;
     private long _lastSilenceTimestamp;
+    private long _lastPacketUtcTicks;
+    private long _packetCount;
+    private long _sampleFrameCount;
+    private long _lastRmsBits;
+    private int _activeSampleRate;
+    private int _activeChannels;
     private int _isStopping;
     private int _isDisposed;
     private int _state = (int)AudioCaptureState.Stopped;
@@ -38,6 +44,19 @@ public sealed class WasapiLoopbackCaptureService : IAsyncDisposable
     public string? DeviceName { get; private set; }
     public string? DeviceId { get; private set; }
     public string? LastError { get; private set; }
+    public int ActiveSampleRate => Volatile.Read(ref _activeSampleRate);
+    public int ActiveChannels => Volatile.Read(ref _activeChannels);
+    public long PacketsReceived => Interlocked.Read(ref _packetCount);
+    public long SampleFramesReceived => Interlocked.Read(ref _sampleFrameCount);
+    public DateTimeOffset? LastPacketAtUtc
+    {
+        get
+        {
+            var ticks = Interlocked.Read(ref _lastPacketUtcTicks);
+            return ticks == 0 ? null : new DateTimeOffset(ticks, TimeSpan.Zero);
+        }
+    }
+    public float LastPacketRms => (float)BitConverter.Int64BitsToDouble(Interlocked.Read(ref _lastRmsBits));
 
     /// <summary>Starts loopback capture. Call ReadFramesAsync after this method succeeds.</summary>
     public async Task StartAsync(CancellationToken cancellationToken = default)
@@ -51,8 +70,14 @@ public sealed class WasapiLoopbackCaptureService : IAsyncDisposable
                 return;
 
             SetState(AudioCaptureState.Starting);
-            Interlocked.Exchange(ref _isStopping, 0);
             await ReleaseCaptureResourcesAsync().ConfigureAwait(false);
+
+            Interlocked.Exchange(ref _packetCount, 0);
+            Interlocked.Exchange(ref _sampleFrameCount, 0);
+            Interlocked.Exchange(ref _lastPacketUtcTicks, 0);
+            Interlocked.Exchange(ref _lastRmsBits, BitConverter.DoubleToInt64Bits(0d));
+            Volatile.Write(ref _activeSampleRate, 0);
+            Volatile.Write(ref _activeChannels, 0);
 
             var channel = Channel.CreateBounded<AudioCaptureFrame>(new BoundedChannelOptions(_options.QueueCapacity)
             {
@@ -68,6 +93,24 @@ public sealed class WasapiLoopbackCaptureService : IAsyncDisposable
             Interlocked.Exchange(ref _lastSilenceTimestamp, now);
 
             var recorder = CreateRecorder();
+            var format = recorder.WaveFormat;
+            if (format.Encoding != WaveFormatEncoding.IeeeFloat || format.BitsPerSample != 32)
+            {
+                await recorder.DisposeAsync().ConfigureAwait(false);
+                throw new NotSupportedException(
+                    $"PulseWall requested IEEE float32 but Windows opened {format.Encoding} {format.BitsPerSample}-bit audio.");
+            }
+
+            if (format.Channels is < 1 or > 2)
+            {
+                await recorder.DisposeAsync().ConfigureAwait(false);
+                throw new NotSupportedException(
+                    $"PulseWall currently supports mono/stereo loopback, but Windows opened {format.Channels} channels.");
+            }
+
+            Volatile.Write(ref _activeSampleRate, format.SampleRate);
+            Volatile.Write(ref _activeChannels, format.Channels);
+
             recorder.DataAvailable += OnDataAvailable;
             recorder.RecordingStopped += OnRecordingStopped;
             _recorder = recorder;
@@ -95,7 +138,9 @@ public sealed class WasapiLoopbackCaptureService : IAsyncDisposable
 
             _silenceMonitorCancellation = new CancellationTokenSource();
             var token = _silenceMonitorCancellation.Token;
-            _silenceMonitorTask = Task.Run(() => EmitSilenceFramesAsync(channel.Writer, token), CancellationToken.None);
+            _silenceMonitorTask = Task.Run(
+                () => EmitSilenceFramesAsync(channel.Writer, token),
+                CancellationToken.None);
 
             SetState(AudioCaptureState.Capturing);
         }
@@ -155,6 +200,7 @@ public sealed class WasapiLoopbackCaptureService : IAsyncDisposable
     {
         var builder = new WasapiRecorderBuilder()
             .WithLoopbackCapture()
+            .WithSharedMode()
             .WithBufferLength(_options.BufferLengthMilliseconds)
             .WithFormat(WaveFormat.CreateIeeeFloatWaveFormat(_options.SampleRate, _options.Channels))
             .WithMmcssThreadPriority("Pro Audio");
@@ -167,7 +213,7 @@ public sealed class WasapiLoopbackCaptureService : IAsyncDisposable
         try
         {
             var recorder = builder.WithDevice(selectedDevice).Build();
-            // WasapiRecorder retains and owns the selected MMDevice until it is disposed.
+            // WasapiRecorder retains the selected endpoint for the lifetime of the recorder.
             selectedDevice = null;
             return recorder;
         }
@@ -190,19 +236,41 @@ public sealed class WasapiLoopbackCaptureService : IAsyncDisposable
         {
             var isSilent = (flags & AudioClientBufferFlags.Silent) != 0;
             var samples = PcmFloat32Converter.Copy(buffer, isSilent);
+            var channels = ActiveChannels;
+            var sampleRate = ActiveSampleRate;
+            if (channels <= 0 || sampleRate <= 0)
+                throw new InvalidOperationException("Windows delivered audio before the stream format was initialized.");
+
             var frame = new AudioCaptureFrame(
                 samples,
-                _options.Channels,
-                _options.SampleRate,
+                channels,
+                sampleRate,
                 DateTimeOffset.UtcNow,
                 isSilentPacket: isSilent,
                 devicePosition: devicePosition,
                 qpcPosition: qpcPosition);
 
+            double sumSquares = 0d;
+            for (var index = 0; index < samples.Length; index++)
+            {
+                var sample = samples[index];
+                if (float.IsFinite(sample))
+                    sumSquares += sample * sample;
+            }
+
+            var rms = samples.Length == 0 ? 0d : Math.Sqrt(sumSquares / samples.Length);
+            var sampleFrames = samples.Length / channels;
             var now = Stopwatch.GetTimestamp();
+
             Interlocked.Exchange(ref _lastPacketTimestamp, now);
             Interlocked.Exchange(ref _lastSilenceTimestamp, now);
-            Volatile.Read(ref _frames)?.Writer.TryWrite(frame);
+            Interlocked.Exchange(ref _lastPacketUtcTicks, DateTime.UtcNow.Ticks);
+            Interlocked.Exchange(ref _lastRmsBits, BitConverter.DoubleToInt64Bits(rms));
+            Interlocked.Increment(ref _packetCount);
+            Interlocked.Add(ref _sampleFrameCount, sampleFrames);
+
+            if (!Volatile.Read(ref _frames)?.Writer.TryWrite(frame) ?? true)
+                throw new InvalidOperationException("The audio frame queue is not available.");
         }
         catch (Exception exception)
         {
@@ -218,7 +286,7 @@ public sealed class WasapiLoopbackCaptureService : IAsyncDisposable
             return;
 
         var exception = eventArgs.Exception ?? new InvalidOperationException(
-            "The Windows audio endpoint stopped loopback capture unexpectedly.");
+            "Windows stopped the audio loopback stream. Check whether the selected output device is still connected.");
         LastError = exception.Message;
         Volatile.Read(ref _frames)?.Writer.TryComplete(exception);
         SetState(AudioCaptureState.Faulted, exception.Message);
@@ -243,8 +311,8 @@ public sealed class WasapiLoopbackCaptureService : IAsyncDisposable
                     continue;
 
                 var silence = AudioCaptureFrame.CreateSilence(
-                    _options.SampleRate,
-                    _options.Channels,
+                    ActiveSampleRate,
+                    ActiveChannels,
                     DateTimeOffset.UtcNow);
 
                 if (writer.TryWrite(silence))
@@ -281,7 +349,7 @@ public sealed class WasapiLoopbackCaptureService : IAsyncDisposable
             }
             finally
             {
-                // The recorder is disposed even if the native endpoint reports an error while stopping.
+                // Disposal runs even when Windows reports an endpoint error during shutdown.
             }
         }
 
