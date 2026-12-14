@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 
 namespace PulseWall.Windows.Platform;
 
-internal enum DesktopHostMode
+public enum DesktopHostMode
 {
     None,
     WorkerWindow,

@@ -6,6 +6,7 @@
     Title="PulseWall Wallpaper">
     <Grid Background="#030711">
         <canvas:CanvasControl x:Name="WallpaperCanvas" Draw="WallpaperCanvas_Draw"
+                              Loaded="WallpaperCanvas_Loaded"
                               ClearColor="#030711"/>
     </Grid>
 </Window>
