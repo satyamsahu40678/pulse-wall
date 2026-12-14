@@ -224,8 +224,8 @@ internal sealed class DesktopWallpaperHost : IDisposable
         _ = SendMessageTimeout(
             programManager,
             SpawnWorkerMessage,
-            IntPtr.Zero,
-            IntPtr.Zero,
+            new IntPtr(0xD),
+            new IntPtr(0x1),
             SmtoNormal,
             1000,
             out _);
