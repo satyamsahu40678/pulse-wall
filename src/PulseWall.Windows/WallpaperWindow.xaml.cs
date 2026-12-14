@@ -13,6 +13,8 @@ public sealed partial class WallpaperWindow : Window
     private readonly DispatcherQueueTimer _renderTimer;
     private readonly DispatcherQueueTimer _hostCheckTimer;
     private readonly DesktopWallpaperHost _desktopHost;
+    private readonly TaskCompletionSource<bool> _canvasReady =
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
     private VisualizationStyle _style;
     private DateTimeOffset _lastHostCheck = DateTimeOffset.MinValue;
 
@@ -40,7 +42,8 @@ public sealed partial class WallpaperWindow : Window
                 return;
 
             _lastHostCheck = DateTimeOffset.UtcNow;
-            EnsureAttached(out _);
+            if (!EnsureAttached(out var error))
+                LastAttachError = error;
         };
 
         Closed += (_, _) =>
@@ -52,6 +55,15 @@ public sealed partial class WallpaperWindow : Window
     }
 
     public bool IsAttached => _desktopHost.IsAttached;
+    public int MonitorCount => _desktopHost.ActiveMonitors.Count;
+    public string? LastAttachError { get; private set; }
+    public DesktopHostMode HostMode => _desktopHost.Mode;
+
+    public Task WaitUntilReadyAsync(CancellationToken cancellationToken = default) =>
+        _canvasReady.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
+
+    private void WallpaperCanvas_Loaded(object sender, RoutedEventArgs e) =>
+        _canvasReady.TrySetResult(true);
 
     public void SetStyle(VisualizationStyle style)
     {
@@ -63,8 +75,14 @@ public sealed partial class WallpaperWindow : Window
     {
         var handle = WinRT.Interop.WindowNative.GetWindowHandle(this);
         var attached = _desktopHost.Attach(handle, out error);
+        LastAttachError = attached ? null : error;
+
         if (attached)
+        {
             _hostCheckTimer.Start();
+            WallpaperCanvas.Invalidate();
+        }
+
         return attached;
     }
 
@@ -73,12 +91,16 @@ public sealed partial class WallpaperWindow : Window
         if (!_desktopHost.HasWindowHandle)
         {
             error = "The wallpaper window handle is not available.";
+            LastAttachError = error;
             return false;
         }
 
         var attached = _desktopHost.AttachExisting(out error);
+        LastAttachError = attached ? null : error;
+
         if (attached)
             WallpaperCanvas.Invalidate();
+
         return attached;
     }
 

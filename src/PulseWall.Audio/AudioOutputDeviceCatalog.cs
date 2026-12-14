@@ -2,7 +2,7 @@ using NAudio.CoreAudioApi;
 
 namespace PulseWall.Audio;
 
-/// <summary>Lists active Windows render endpoints without opening an audio stream.</summary>
+/// <summary>Lists active Windows render endpoints and marks the default media output.</summary>
 public sealed class AudioOutputDeviceCatalog
 {
     public IReadOnlyList<AudioOutputDevice> GetActiveOutputDevices()
@@ -11,13 +11,9 @@ public sealed class AudioOutputDeviceCatalog
             throw new PlatformNotSupportedException("Windows audio endpoints are only available on Windows.");
 
         using var enumerator = new MMDeviceEnumerator();
-        string? defaultDeviceId = null;
-        if (enumerator.TryGetDefaultAudioEndpoint(DataFlow.Render, Role.Console, out var defaultDevice) &&
-            defaultDevice is not null)
-        {
-            using (defaultDevice)
-                defaultDeviceId = defaultDevice.ID;
-        }
+        var defaultDeviceId = GetDefaultDeviceId(enumerator, Role.Multimedia)
+            ?? GetDefaultDeviceId(enumerator, Role.Console)
+            ?? GetDefaultDeviceId(enumerator, Role.Communications);
 
         using var endpoints = enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active);
         var devices = new List<AudioOutputDevice>(endpoints.Count);
@@ -32,5 +28,15 @@ public sealed class AudioOutputDeviceCatalog
         }
 
         return devices.AsReadOnly();
+    }
+
+    private static string? GetDefaultDeviceId(MMDeviceEnumerator enumerator, Role role)
+    {
+        if (!enumerator.TryGetDefaultAudioEndpoint(DataFlow.Render, role, out var device) ||
+            device is null)
+            return null;
+
+        using (device)
+            return device.ID;
     }
 }
