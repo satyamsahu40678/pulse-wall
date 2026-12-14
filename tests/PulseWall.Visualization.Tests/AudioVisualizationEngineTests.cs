@@ -32,7 +32,7 @@ public sealed class AudioVisualizationEngineTests
             samples[(index * 2) + 1] = value;
         }
 
-        var frame = new AudioCaptureFrame(samples, 2, sampleRate, DateTimeOffset.UtcNow);
+        var frame = new AudioCaptureFrame(samples, 2, sampleRate, DateTimeOffset.UtcNow.AddMilliseconds(100));
         engine.ProcessFrame(frame);
 
         var snapshot = engine.GetSnapshot();
@@ -45,7 +45,7 @@ public sealed class AudioVisualizationEngineTests
     public void QuietTimeoutReturnsEngineToIdleMode()
     {
         var engine = new AudioVisualizationEngine();
-        var now = DateTimeOffset.UtcNow;
+        var now = DateTimeOffset.UtcNow.AddMilliseconds(100);
         var samples = new float[4096];
         for (var index = 0; index < samples.Length; index++)
             samples[index] = 0.7f * MathF.Sin(2f * MathF.PI * 440f * index / 48_000f);

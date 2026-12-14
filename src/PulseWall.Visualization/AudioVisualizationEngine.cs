@@ -72,12 +72,12 @@ public sealed class AudioVisualizationEngine
 
             CopyRingToAnalysisWindow();
             var analysis = _analyzer.Analyze(_analysisWindow, 1, frame.SampleRate);
-            var elapsed = GetElapsedSinceLastUpdate(frame.CapturedAt);
             _updatedAt = frame.CapturedAt;
 
             if (!frame.IsSyntheticSilence && !analysis.IsSilent)
             {
                 _lastAudibleAt = frame.CapturedAt;
+                var elapsed = GetElapsedSinceLastUpdate(frame.CapturedAt);
                 _bands = _smoother.Process(analysis.Bands.Span, elapsed).ToArray();
                 _isIdle = false;
                 CopyWaveformFromRing();
