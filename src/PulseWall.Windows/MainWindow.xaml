@@ -192,6 +192,10 @@
                                     <TextBlock x:Name="LevelText" Grid.Column="1" Text="IDLE"
                                                Foreground="#9DC7D0" FontSize="9"/>
                                 </Grid>
+                                <TextBlock x:Name="AudioDiagnosticsText"
+                                           Text="Waiting for Windows audio packets…"
+                                           Foreground="#718BA4" FontSize="9" TextWrapping="Wrap"/>
+                                </Grid>
                             </StackPanel>
                         </Border>
                     </StackPanel>
