@@ -13,7 +13,10 @@ public partial class App : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
-        _window = new MainWindow();
+        var restoreWallpaper = Environment.GetCommandLineArgs()
+            .Any(argument => string.Equals(argument, "--restore-wallpaper", StringComparison.OrdinalIgnoreCase));
+
+        _window = new MainWindow(restoreWallpaperOnStartup: restoreWallpaper);
         _window.Activate();
     }
 }

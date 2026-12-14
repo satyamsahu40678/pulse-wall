@@ -6,7 +6,9 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using PulseWall.Audio;
 using PulseWall.Visualization;
+using PulseWall.Windows.Platform;
 using PulseWall.Windows.Rendering;
+using PulseWall.Windows.Settings;
 using Windows.UI;
 
 namespace PulseWall.Windows;
@@ -15,8 +17,11 @@ public sealed partial class MainWindow : Window
 {
     private readonly AudioVisualizationEngine _visualizer = new();
     private readonly AudioOutputDeviceCatalog _deviceCatalog = new();
+    private readonly DisplayTopologyService _displayTopology = new();
+    private readonly PulseWallSettingsStore _settingsStore = new();
     private readonly DispatcherQueueTimer _renderTimer;
 
+    private PulseWallSettings _settings = new();
     private WasapiLoopbackCaptureService? _capture;
     private CancellationTokenSource? _captureCancellation;
     private Task? _captureReader;
@@ -25,13 +30,25 @@ public sealed partial class MainWindow : Window
     private DateTimeOffset _lastRender = DateTimeOffset.UtcNow;
     private bool _isBusy;
     private bool _isClosing;
+    private bool _isInitializing = true;
 
-    public MainWindow()
+    public MainWindow(bool restoreWallpaperOnStartup = false)
     {
         InitializeComponent();
         Title = "PulseWall — Audio-Reactive Wallpaper";
 
+        _settings = _settingsStore.Load();
+        _style = _settings.SelectedStyle;
+
         RefreshDevices();
+        RefreshDisplaySummary();
+        SetModeButton(AuroraButton, _style == VisualizationStyle.AuroraSpectrum);
+        SetModeButton(OrbitButton, _style == VisualizationStyle.NeonOrbit);
+        StyleLabel.Text = _style == VisualizationStyle.NeonOrbit ? "NEON ORBIT" : "AURORA SPECTRUM";
+        LaunchAtStartupCheckBox.IsChecked = _settings.StartWithWindows;
+        RestoreWallpaperCheckBox.IsChecked = _settings.RestoreWallpaperOnStartup;
+        _isInitializing = false;
+
         _renderTimer = DispatcherQueue.CreateTimer();
         _renderTimer.Interval = TimeSpan.FromMilliseconds(16);
         _renderTimer.IsRepeating = true;
@@ -39,6 +56,14 @@ public sealed partial class MainWindow : Window
         _renderTimer.Start();
 
         Closed += MainWindow_Closed;
+
+        if (restoreWallpaperOnStartup &&
+            _settings.StartWithWindows &&
+            _settings.RestoreWallpaperOnStartup &&
+            _settings.WallpaperWasActive)
+        {
+            DispatcherQueue.TryEnqueue(() => _ = ApplyWallpaperAsync());
+        }
     }
 
     private void RefreshDevices()
@@ -48,15 +73,41 @@ public sealed partial class MainWindow : Window
             var devices = _deviceCatalog.GetActiveOutputDevices();
             DeviceComboBox.ItemsSource = devices;
             DeviceComboBox.DisplayMemberPath = nameof(AudioOutputDevice.Name);
-            DeviceComboBox.SelectedItem = devices.FirstOrDefault(device => device.IsDefault)
+
+            var savedDevice = string.IsNullOrWhiteSpace(_settings.AudioDeviceId)
+                ? null
+                : devices.FirstOrDefault(device =>
+                    string.Equals(device.Id, _settings.AudioDeviceId, StringComparison.OrdinalIgnoreCase));
+
+            var selected = savedDevice
+                ?? devices.FirstOrDefault(device => device.IsDefault)
                 ?? devices.FirstOrDefault();
 
-            if (devices.Count == 0)
+            DeviceComboBox.SelectedItem = selected;
+
+            if (selected is null)
                 SignalHint.Text = "No active output device was found. Connect or enable a speaker/headphone device.";
         }
         catch (Exception exception)
         {
             SignalHint.Text = $"Unable to list audio devices: {exception.Message}";
+        }
+    }
+
+    private void RefreshDisplaySummary()
+    {
+        try
+        {
+            var monitors = _displayTopology.GetActiveMonitors();
+            var virtualBounds = _displayTopology.GetVirtualScreenBounds();
+            DisplaySummary.Text = monitors.Count == 1
+                ? $"1 display · {virtualBounds.Width} × {virtualBounds.Height}"
+                : $"{monitors.Count} displays · {virtualBounds.Width} × {virtualBounds.Height} virtual desktop";
+        }
+        catch (Exception exception)
+        {
+            DisplaySummary.Text = "Display detection unavailable";
+            SignalHint.Text = $"Display information: {exception.Message}";
         }
     }
 
@@ -77,8 +128,12 @@ public sealed partial class MainWindow : Window
 
         if (_wallpaperWindow?.IsAttached == true)
         {
+            var displayCount = _wallpaperWindow.MonitorCount;
             StatusText.Text = snapshot.IsIdle ? "WALLPAPER ACTIVE" : "LIVE WALLPAPER";
             StatusIndicator.Fill = new SolidColorBrush(Color.FromArgb(255, 82, 225, 196));
+            DisplaySummary.Text = displayCount <= 1
+                ? "Wallpaper active on 1 display"
+                : $"Wallpaper spans {displayCount} displays";
         }
         else if (_capture?.State == AudioCaptureState.Faulted)
         {
@@ -98,16 +153,16 @@ public sealed partial class MainWindow : Window
         if (sender is not Button button || button.Tag is not string mode)
             return;
 
-        _style = mode switch
-        {
-            "Orbit" => VisualizationStyle.NeonOrbit,
-            _ => VisualizationStyle.AuroraSpectrum
-        };
+        _style = mode == "Orbit"
+            ? VisualizationStyle.NeonOrbit
+            : VisualizationStyle.AuroraSpectrum;
 
         SetModeButton(AuroraButton, _style == VisualizationStyle.AuroraSpectrum);
         SetModeButton(OrbitButton, _style == VisualizationStyle.NeonOrbit);
         StyleLabel.Text = _style == VisualizationStyle.NeonOrbit ? "NEON ORBIT" : "AURORA SPECTRUM";
         _wallpaperWindow?.SetStyle(_style);
+
+        SaveSettings(_settings with { SelectedStyle = _style });
         PreviewCanvas.Invalidate();
     }
 
@@ -127,7 +182,12 @@ public sealed partial class MainWindow : Window
 
     private async void ApplyButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_isBusy)
+        await ApplyWallpaperAsync();
+    }
+
+    private async Task ApplyWallpaperAsync()
+    {
+        if (_isBusy || _isClosing)
             return;
 
         _isBusy = true;
@@ -159,13 +219,18 @@ public sealed partial class MainWindow : Window
                 wallpaper.Closed += (_, _) =>
                 {
                     if (ReferenceEquals(_wallpaperWindow, wallpaper))
+                    {
                         _wallpaperWindow = null;
+                        RemoveButton.IsEnabled = false;
+                    }
                 };
             }
 
             RemoveButton.IsEnabled = true;
-            SignalHint.Text = $"Applied {(_style == VisualizationStyle.NeonOrbit ? "Neon Orbit" : "Aurora Spectrum")} to the desktop. Play anything to make it react.";
+            SaveCurrentPreferences(wallpaperWasActive: true);
+            SignalHint.Text = $"Applied {(_style == VisualizationStyle.NeonOrbit ? "Neon Orbit" : "Aurora Spectrum")} across the Windows desktop. Play anything to make it react.";
             StatusText.Text = "WALLPAPER ACTIVE";
+            RefreshDisplaySummary();
         }
         catch (Exception exception)
         {
@@ -173,6 +238,8 @@ public sealed partial class MainWindow : Window
             StatusText.Text = "NOT APPLIED";
             if (_wallpaperWindow is null)
                 await StopCaptureAsync();
+
+            SaveCurrentPreferences(wallpaperWasActive: false);
         }
         finally
         {
@@ -248,8 +315,10 @@ public sealed partial class MainWindow : Window
             _wallpaperWindow?.Close();
             _wallpaperWindow = null;
             await StopCaptureAsync();
+            SaveCurrentPreferences(wallpaperWasActive: false);
             SignalHint.Text = "Wallpaper removed. The normal Windows wallpaper is visible again.";
             StatusText.Text = "AMBIENT PREVIEW";
+            RefreshDisplaySummary();
         }
         catch (Exception exception)
         {
@@ -296,8 +365,84 @@ public sealed partial class MainWindow : Window
 
     private void DeviceComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
+        if (_isInitializing)
+            return;
+
+        if (DeviceComboBox.SelectedItem is AudioOutputDevice device)
+        {
+            SaveSettings(_settings with
+            {
+                AudioDeviceId = device.Id,
+                AudioDeviceName = device.Name
+            });
+        }
+
         if (_capture?.State == AudioCaptureState.Capturing)
-            SignalHint.Text = "Remove the wallpaper before changing the audio output device.";
+            SignalHint.Text = "The new output device is saved. Remove and re-apply the wallpaper to switch the active capture stream.";
+    }
+
+    private void StartupOptions_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isInitializing)
+            return;
+
+        var launchAtStartup = LaunchAtStartupCheckBox.IsChecked == true;
+        var restoreWallpaper = RestoreWallpaperCheckBox.IsChecked == true;
+
+        if (restoreWallpaper && !launchAtStartup)
+        {
+            launchAtStartup = true;
+            LaunchAtStartupCheckBox.IsChecked = true;
+        }
+
+        try
+        {
+            PulseWallStartupManager.SetEnabled(launchAtStartup, restoreWallpaper);
+            SaveSettings(_settings with
+            {
+                StartWithWindows = launchAtStartup,
+                RestoreWallpaperOnStartup = restoreWallpaper
+            });
+
+            SignalHint.Text = restoreWallpaper
+                ? "PulseWall will launch at sign-in and restore your last applied wallpaper."
+                : launchAtStartup
+                    ? "PulseWall will launch at sign-in. Wallpaper restoration is disabled."
+                    : "PulseWall has been removed from Windows startup.";
+        }
+        catch (Exception exception)
+        {
+            _isInitializing = true;
+            LaunchAtStartupCheckBox.IsChecked = _settings.StartWithWindows;
+            RestoreWallpaperCheckBox.IsChecked = _settings.RestoreWallpaperOnStartup;
+            _isInitializing = false;
+            SignalHint.Text = $"Could not update Windows startup: {exception.Message}";
+        }
+    }
+
+    private void SaveCurrentPreferences(bool wallpaperWasActive)
+    {
+        var selectedDevice = DeviceComboBox.SelectedItem as AudioOutputDevice;
+        SaveSettings(_settings with
+        {
+            SelectedStyle = _style,
+            AudioDeviceId = selectedDevice?.Id ?? _settings.AudioDeviceId,
+            AudioDeviceName = selectedDevice?.Name ?? _settings.AudioDeviceName,
+            WallpaperWasActive = wallpaperWasActive
+        });
+    }
+
+    private void SaveSettings(PulseWallSettings settings)
+    {
+        _settings = settings;
+        try
+        {
+            _settingsStore.Save(_settings);
+        }
+        catch (Exception exception)
+        {
+            SignalHint.Text = $"Could not save preferences: {exception.Message}";
+        }
     }
 
     private void PreviewCanvas_Draw(CanvasControl sender, CanvasDrawEventArgs args)

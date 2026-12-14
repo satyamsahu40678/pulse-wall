@@ -52,6 +52,7 @@ public sealed partial class WallpaperWindow : Window
     }
 
     public bool IsAttached => _desktopHost.IsAttached;
+    public int MonitorCount => _desktopHost.ActiveMonitors.Count;
 
     public void SetStyle(VisualizationStyle style)
     {
@@ -64,7 +65,10 @@ public sealed partial class WallpaperWindow : Window
         var handle = WinRT.Interop.WindowNative.GetWindowHandle(this);
         var attached = _desktopHost.Attach(handle, out error);
         if (attached)
+        {
             _hostCheckTimer.Start();
+            WallpaperCanvas.Invalidate();
+        }
         return attached;
     }
 
