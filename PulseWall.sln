@@ -12,20 +12,25 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PulseWall.Audio.Tests", "te
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PulseWall.AudioProbe", "src\PulseWall.AudioProbe\PulseWall.AudioProbe.csproj", "{D1A2EA05-5E45-4B71-A2D2-FAF1DA2A1B05}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PulseWall.Visualization", "src\PulseWall.Visualization\PulseWall.Visualization.csproj", "{D1A2EA06-5E45-4B71-A2D2-FAF1DA2A1B06}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PulseWall.Visualization.Tests", "tests\PulseWall.Visualization.Tests\PulseWall.Visualization.Tests.csproj", "{D1A2EA07-5E45-4B71-A2D2-FAF1DA2A1B07}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PulseWall.Windows", "src\PulseWall.Windows\PulseWall.Windows.csproj", "{D1A2EA08-5E45-4B71-A2D2-FAF1DA2A1B08}"
+EndProject
 Global
     GlobalSection(SolutionConfigurationPlatforms) = preSolution
         Debug|Any CPU = Debug|Any CPU
         Release|Any CPU = Release|Any CPU
     EndGlobalSection
-    GlobalSection(ProjectConfigurationPlatforms) = postSolution
+    GlobalSection(ProjectConfigurationPlatforms) = preSolution
         {D1A2EA01-5E45-4B71-A2D2-FAF1DA2A1B01}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
         {D1A2EA01-5E45-4B71-A2D2-FAF1DA2A1B01}.Debug|Any CPU.Build.0 = Debug|Any CPU
         {D1A2EA01-5E45-4B71-A2D2-FAF1DA2A1B01}.Release|Any CPU.ActiveCfg = Release|Any CPU
         {D1A2EA01-5E45-4B71-A2D2-FAF1DA2A1B01}.Release|Any CPU.Build.0 = Release|Any CPU
         {D1A2EA02-5E45-4B71-A2D2-FAF1DA2A1B02}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-        {D1A2EA02-5E45-4B71-A2D2-FAF1DA2A1B02}.Debug|Any CPU.Build.0 = Debug|Any CPU
+        {D1A2EA02-5E45-4B71-A2D2-FAF1DA2A1B02}.Debug|Any CPU.Build.0 = Release|Any CPU
         {D1A2EA02-5E45-4B71-A2D2-FAF1DA2A1B02}.Release|Any CPU.ActiveCfg = Release|Any CPU
-        {D1A2EA02-5E45-4B71-A2D2-FAF1DA2A1B02}.Release|Any CPU.Build.0 = Release|Any CPU
         {D1A2EA03-5E45-4B71-A2D2-FAF1DA2A1B03}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
         {D1A2EA03-5E45-4B71-A2D2-FAF1DA2A1B03}.Debug|Any CPU.Build.0 = Debug|Any CPU
         {D1A2EA03-5E45-4B71-A2D2-FAF1DA2A1B03}.Release|Any CPU.ActiveCfg = Release|Any CPU
@@ -38,5 +43,17 @@ Global
         {D1A2EA05-5E45-4B71-A2D2-FAF1DA2A1B05}.Debug|Any CPU.Build.0 = Debug|Any CPU
         {D1A2EA05-5E45-4B71-A2D2-FAF1DA2A1B05}.Release|Any CPU.ActiveCfg = Release|Any CPU
         {D1A2EA05-5E45-4B71-A2D2-FAF1DA2A1B05}.Release|Any CPU.Build.0 = Release|Any CPU
+        {D1A2EA06-5E45-4B71-A2D2-FAF1DA2A1B06}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+        {D1A2EA06-5E45-4B71-A2D2-FAF1DA2A1B06}.Debug|Any CPU.Build.0 = Debug|Any CPU
+        {D1A2EA06-5E45-4B71-A2D2-FAF1DA2A1B06}.Release|Any CPU.ActiveCfg = Release|Any CPU
+        {D1A2EA06-5E45-4B71-A2D2-FAF1DA2A1B06}.Release|Any CPU.Build.0 = Release|Any CPU
+        {D1A2EA07-5E45-4B71-A2D2-FAF1DA2A1B07}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+        {D1A2EA07-5E45-4B71-A2D2-FAF1DA2A1B07}.Debug|Any CPU.Build.0 = Debug|Any CPU
+        {D1A2EA07-5E45-4B71-A2D2-FAF1DA2A1B07}.Release|Any CPU.ActiveCfg = Release|Any CPU
+        {D1A2EA07-5E45-4B71-A2D2-FAF1DA2A1B07}.Release|Any CPU.Build.0 = Release|Any CPU
+        {D1A2EA08-5E45-4B71-A2D2-FAF1DA2A1B08}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+        {D1A2EA08-5E45-4B71-A2D2-FAF1DA2A1B08}.Debug|Any CPU.Build.0 = Debug|Any CPU
+        {D1A2EA08-5E45-4B71-A2D2-FAF1DA2A1B08}.Release|Any CPU.ActiveCfg = Release|Any CPU
+        {D1A2EA08-5E45-4B71-A2D2-FAF1DA2A1B08}.Release|Any CPU.Build.0 = Release|Any CPU
     EndGlobalSection
 EndGlobal
