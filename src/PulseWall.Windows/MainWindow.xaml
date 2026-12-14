@@ -5,7 +5,7 @@
     xmlns:canvas="using:Microsoft.Graphics.Canvas.UI.Xaml"
     Title="PulseWall">
 
-    <Grid Background="#080D18" Padding="26">
+    <Grid Background="#080D18" Margin="26">
         <Grid.RowDefinitions>
             <RowDefinition Height="64"/>
             <RowDefinition Height="*"/>
