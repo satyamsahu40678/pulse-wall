@@ -67,7 +67,7 @@ public sealed class AudioVisualizationEngineTests
             samples[index] = 0.7f * MathF.Sin(2f * MathF.PI * 300f * index / 48_000f);
         engine.ProcessFrame(new AudioCaptureFrame(samples, 1, 48_000, now));
 
-        var silence = AudioCaptureFrame.CreateSilenceForTest(48_000, 2, now.AddMilliseconds(300));
+        var silence = new AudioCaptureFrame(new float[1024], 2, 48_000, now.AddMilliseconds(300), isSilentPacket: true, isSyntheticSilence: true);
         engine.ProcessFrame(silence);
 
         Assert.True(engine.GetSnapshot().IsIdle);
@@ -82,19 +82,5 @@ public sealed class AudioVisualizationEngineTests
         snapshot.Bands[0] = 99f;
 
         Assert.NotEqual(99f, engine.GetSnapshot().Bands[0]);
-    }
-}
-
-internal static class AudioCaptureFrameTestExtensions
-{
-    public static AudioCaptureFrame CreateSilenceForTest(int sampleRate, int channels, DateTimeOffset capturedAt)
-    {
-        return new AudioCaptureFrame(
-            new float[512 * channels],
-            channels,
-            sampleRate,
-            capturedAt,
-            isSilentPacket: true,
-            isSyntheticSilence: true);
     }
 }
