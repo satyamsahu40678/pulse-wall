@@ -3,8 +3,9 @@ using System.Runtime.InteropServices;
 namespace PulseWall.Windows.Platform;
 
 /// <summary>
-/// Hosts a borderless, non-activating WinUI surface inside the Explorer WorkerW
-/// placed below the desktop icon layer. The host is retried after Explorer restarts.
+/// Hosts a borderless WinUI surface in the Explorer WorkerW desktop layer. The
+/// window covers the virtual desktop and uses a layered transparent style so
+/// mouse input continues to reach the desktop icons below it.
 /// </summary>
 internal sealed class DesktopWallpaperHost : IDisposable
 {
@@ -23,6 +24,7 @@ internal sealed class DesktopWallpaperHost : IDisposable
     private const long WsMinimizeBox = 0x00020000L;
     private const long WsMaximizeBox = 0x00010000L;
 
+    private const long WsExLayered = 0x00080000L;
     private const long WsExTransparent = 0x00000020L;
     private const long WsExToolWindow = 0x00000080L;
     private const long WsExNoActivate = 0x08000000L;
@@ -30,15 +32,17 @@ internal sealed class DesktopWallpaperHost : IDisposable
     private const uint SwpNoActivate = 0x0010;
     private const uint SwpShowWindow = 0x0040;
     private const uint SwpFrameChanged = 0x0020;
+    private const uint LwaAlpha = 0x00000002;
 
-    private const int SmCxScreen = 0;
-    private const int SmCyScreen = 1;
-
+    private readonly DisplayTopologyService _displayTopology = new();
     private IntPtr _windowHandle;
+    private IntPtr _parentHandle;
+    private DisplayBounds? _lastBounds;
     private bool _disposed;
 
     public bool HasWindowHandle => _windowHandle != IntPtr.Zero;
     public bool IsAttached { get; private set; }
+    public IReadOnlyList<DisplayMonitor> ActiveMonitors { get; private set; } = Array.Empty<DisplayMonitor>();
 
     public bool Attach(IntPtr windowHandle, out string error)
     {
@@ -67,55 +71,91 @@ internal sealed class DesktopWallpaperHost : IDisposable
             return false;
         }
 
-        var worker = FindWallpaperWorker();
-        if (worker == IntPtr.Zero)
+        try
         {
-            error = "Windows Explorer did not expose the desktop wallpaper surface. Restart Explorer or try again.";
-            IsAttached = false;
-            return false;
-        }
+            ActiveMonitors = _displayTopology.GetActiveMonitors();
+            if (ActiveMonitors.Count == 0)
+                throw new InvalidOperationException("Windows did not report any active displays.");
 
-        var style = GetWindowLongPtr(_windowHandle, GwlStyle).ToInt64();
-        style &= ~(WsPopup | WsCaption | WsThickFrame | WsSystemMenu | WsMinimizeBox | WsMaximizeBox);
-        style |= WsChild | WsVisible;
-        SetWindowLongPtr(_windowHandle, GwlStyle, new IntPtr(style));
-
-        var extendedStyle = GetWindowLongPtr(_windowHandle, GwlExStyle).ToInt64();
-        extendedStyle |= WsExToolWindow | WsExNoActivate | WsExTransparent;
-        SetWindowLongPtr(_windowHandle, GwlExStyle, new IntPtr(extendedStyle));
-
-        if (GetParent(_windowHandle) != worker)
-        {
-            SetParent(_windowHandle, worker);
-            if (GetParent(_windowHandle) != worker)
+            var virtualBounds = _displayTopology.GetVirtualScreenBounds();
+            var worker = FindWallpaperWorker();
+            if (worker == IntPtr.Zero)
             {
-                error = $"Windows refused to attach the wallpaper surface (error {Marshal.GetLastWin32Error()}).";
+                error = "Windows Explorer did not expose the desktop wallpaper surface. Restart Explorer or try again.";
                 IsAttached = false;
                 return false;
             }
+
+            var style = GetWindowLongPtr(_windowHandle, GwlStyle).ToInt64();
+            style &= ~(WsPopup | WsCaption | WsThickFrame | WsSystemMenu | WsMinimizeBox | WsMaximizeBox);
+            style |= WsChild | WsVisible;
+            SetWindowLongPtr(_windowHandle, GwlStyle, new IntPtr(style));
+
+            var extendedStyle = GetWindowLongPtr(_windowHandle, GwlExStyle).ToInt64();
+            extendedStyle |= WsExLayered | WsExTransparent | WsExToolWindow | WsExNoActivate;
+            SetWindowLongPtr(_windowHandle, GwlExStyle, new IntPtr(extendedStyle));
+
+            // Opaque visual content, but WS_EX_TRANSPARENT on a layered window passes
+            // mouse input through to desktop icons and other windows underneath.
+            if (!SetLayeredWindowAttributes(_windowHandle, 0, 255, LwaAlpha))
+            {
+                error = $"Windows could not enable click-through wallpaper rendering (error {Marshal.GetLastWin32Error()}).";
+                IsAttached = false;
+                return false;
+            }
+
+            if (GetParent(_windowHandle) != worker)
+            {
+                SetParent(_windowHandle, worker);
+                if (GetParent(_windowHandle) != worker)
+                {
+                    error = $"Windows refused to attach the wallpaper surface (error {Marshal.GetLastWin32Error()}).";
+                    IsAttached = false;
+                    return false;
+                }
+            }
+
+            var origin = new NativePoint { X = virtualBounds.X, Y = virtualBounds.Y };
+            if (!ScreenToClient(worker, ref origin))
+            {
+                error = $"Windows could not map virtual-screen coordinates (error {Marshal.GetLastWin32Error()}).";
+                IsAttached = false;
+                return false;
+            }
+
+            var parentChanged = _parentHandle != worker;
+            var boundsChanged = _lastBounds != virtualBounds;
+            if (parentChanged || boundsChanged || !IsAttached)
+            {
+                var placed = SetWindowPos(
+                    _windowHandle,
+                    IntPtr.Zero,
+                    origin.X,
+                    origin.Y,
+                    virtualBounds.Width,
+                    virtualBounds.Height,
+                    SwpNoActivate | SwpShowWindow | SwpFrameChanged);
+
+                if (!placed)
+                {
+                    error = $"Windows could not size the wallpaper surface (error {Marshal.GetLastWin32Error()}).";
+                    IsAttached = false;
+                    return false;
+                }
+            }
+
+            _parentHandle = worker;
+            _lastBounds = virtualBounds;
+            IsAttached = true;
+            error = string.Empty;
+            return true;
         }
-
-        var width = Math.Max(1, GetSystemMetrics(SmCxScreen));
-        var height = Math.Max(1, GetSystemMetrics(SmCyScreen));
-        var placed = SetWindowPos(
-            _windowHandle,
-            IntPtr.Zero,
-            0,
-            0,
-            width,
-            height,
-            SwpNoActivate | SwpShowWindow | SwpFrameChanged);
-
-        if (!placed)
+        catch (Exception exception) when (exception is InvalidOperationException or PlatformNotSupportedException)
         {
-            error = $"Windows could not size the wallpaper surface (error {Marshal.GetLastWin32Error()}).";
+            error = exception.Message;
             IsAttached = false;
             return false;
         }
-
-        IsAttached = true;
-        error = string.Empty;
-        return true;
     }
 
     private static IntPtr FindWallpaperWorker()
@@ -133,6 +173,15 @@ internal sealed class DesktopWallpaperHost : IDisposable
             1000,
             out _);
 
+        // Explorer normally places SHELLDLL_DefView under Progman or a WorkerW.
+        var iconView = FindWindowEx(programManager, IntPtr.Zero, "SHELLDLL_DefView", null);
+        if (iconView != IntPtr.Zero)
+        {
+            var nextWorker = FindWindowEx(IntPtr.Zero, programManager, "WorkerW", null);
+            if (nextWorker != IntPtr.Zero)
+                return nextWorker;
+        }
+
         var current = IntPtr.Zero;
         while (true)
         {
@@ -140,9 +189,13 @@ internal sealed class DesktopWallpaperHost : IDisposable
             if (current == IntPtr.Zero)
                 break;
 
-            var iconView = FindWindowEx(current, IntPtr.Zero, "SHELLDLL_DefView", null);
+            iconView = FindWindowEx(current, IntPtr.Zero, "SHELLDLL_DefView", null);
             if (iconView != IntPtr.Zero)
-                return FindWindowEx(IntPtr.Zero, current, "WorkerW", null);
+            {
+                var nextWorker = FindWindowEx(IntPtr.Zero, current, "WorkerW", null);
+                if (nextWorker != IntPtr.Zero)
+                    return nextWorker;
+            }
         }
 
         return IntPtr.Zero;
@@ -156,6 +209,15 @@ internal sealed class DesktopWallpaperHost : IDisposable
         _disposed = true;
         IsAttached = false;
         _windowHandle = IntPtr.Zero;
+        _parentHandle = IntPtr.Zero;
+        _lastBounds = null;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativePoint
+    {
+        public int X;
+        public int Y;
     }
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
@@ -186,8 +248,12 @@ internal sealed class DesktopWallpaperHost : IDisposable
         IntPtr window, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
 
     [DllImport("user32.dll", SetLastError = true)]
-    private static extern bool IsWindow(IntPtr window);
+    private static extern bool SetLayeredWindowAttributes(
+        IntPtr window, uint colorKey, byte alpha, uint flags);
 
     [DllImport("user32.dll", SetLastError = true)]
-    private static extern int GetSystemMetrics(int index);
+    private static extern bool ScreenToClient(IntPtr window, ref NativePoint point);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool IsWindow(IntPtr window);
 }

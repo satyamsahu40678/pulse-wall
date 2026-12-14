@@ -147,6 +147,8 @@
                                       Foreground="#E5EDF7" SelectionChanged="DeviceComboBox_SelectionChanged"/>
                             <TextBlock Text="PulseWall listens to the selected Windows output mix. Spotify, browsers, games and other players work without separate integrations."
                                        Foreground="#788CA3" FontSize="10" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="DisplaySummary" Text="Detecting displays…"
+                                       Foreground="#6FD7E0" FontSize="10"/>
                         </StackPanel>
 
                         <Border Height="1" Background="#203044"/>
@@ -166,6 +168,10 @@
                             <Button x:Name="RemoveButton" Click="RemoveButton_Click"
                                     Background="#1A293B" Foreground="#D2DFEA" CornerRadius="12"
                                     Padding="14,11" IsEnabled="False">Remove wallpaper</Button>
+                            <CheckBox x:Name="LaunchAtStartupCheckBox" Content="Launch PulseWall with Windows"
+                                      Foreground="#B8C8D8" FontSize="11" Click="StartupOptions_Click"/>
+                            <CheckBox x:Name="RestoreWallpaperCheckBox" Content="Restore wallpaper on sign-in"
+                                      Foreground="#B8C8D8" FontSize="11" Click="StartupOptions_Click"/>
                         </StackPanel>
 
                         <Border Background="#101F2C" BorderBrush="#1D3A4A" BorderThickness="1"
