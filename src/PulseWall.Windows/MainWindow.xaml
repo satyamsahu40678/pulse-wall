@@ -5,132 +5,189 @@
     xmlns:canvas="using:Microsoft.Graphics.Canvas.UI.Xaml"
     Title="PulseWall">
 
-    <Grid Background="#080D18" Margin="26">
+    <Grid Background="#070B14" Margin="22">
         <Grid.RowDefinitions>
-            <RowDefinition Height="64"/>
+            <RowDefinition Height="68"/>
             <RowDefinition Height="*"/>
-            <RowDefinition Height="38"/>
+            <RowDefinition Height="34"/>
         </Grid.RowDefinitions>
 
-        <Grid Grid.Row="0" ColumnSpacing="16">
+        <Grid Grid.Row="0" ColumnSpacing="12">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
             <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
-                <Border Width="36" Height="36" CornerRadius="12" Background="#122B3C">
-                    <TextBlock Text="P" Foreground="#5CE1E6" FontSize="21" FontWeight="Bold"
+                <Border Width="40" Height="40" CornerRadius="13" Background="#14283B">
+                    <TextBlock Text="P" Foreground="#72ECED" FontSize="23" FontWeight="Bold"
                                HorizontalAlignment="Center" VerticalAlignment="Center"/>
                 </Border>
-                <StackPanel Spacing="0">
-                    <TextBlock Text="PULSEWALL" Foreground="#F3F7FC" FontSize="20"
+                <StackPanel Spacing="1">
+                    <TextBlock Text="PULSEWALL" Foreground="#F4F8FF" FontSize="20"
                                FontWeight="Bold" CharacterSpacing="180"/>
-                    <TextBlock Text="AUDIO-REACTIVE DESKTOP" Foreground="#718198"
-                               FontSize="10" CharacterSpacing="120"/>
+                    <TextBlock Text="YOUR MUSIC. YOUR DESKTOP." Foreground="#768BA4"
+                               FontSize="9" CharacterSpacing="125"/>
                 </StackPanel>
             </StackPanel>
-            <Border Grid.Column="1" Background="#111D2C" CornerRadius="14" Padding="14,8"
+            <Border Grid.Column="1" Background="#101C2B" BorderBrush="#20364B"
+                    BorderThickness="1" CornerRadius="14" Padding="14,8"
                     VerticalAlignment="Center">
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Ellipse x:Name="StatusIndicator" Width="8" Height="8" Fill="#8C9BAE"/>
-                    <TextBlock x:Name="StatusText" Text="IDLE PREVIEW" Foreground="#B7C5D6"
-                               FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                <StackPanel Orientation="Horizontal" Spacing="9">
+                    <Ellipse x:Name="StatusIndicator" Width="8" Height="8" Fill="#7D91A9"/>
+                    <TextBlock x:Name="StatusText" Text="AMBIENT PREVIEW" Foreground="#C1D0E0"
+                               FontSize="10" FontWeight="SemiBold" VerticalAlignment="Center"/>
                 </StackPanel>
             </Border>
         </Grid>
 
-        <Grid Grid.Row="1" ColumnSpacing="22">
+        <Grid Grid.Row="1" ColumnSpacing="20">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="300"/>
+                <ColumnDefinition Width="318"/>
                 <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
 
-            <Border Grid.Column="0" Background="#0E1725" BorderBrush="#1B2B3E"
-                    BorderThickness="1" CornerRadius="18" Padding="20">
+            <Border Grid.Column="0" Background="#0D1624" BorderBrush="#1B2A3B"
+                    BorderThickness="1" CornerRadius="20" Padding="20">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
-                    <StackPanel Spacing="18">
-                        <StackPanel Spacing="4">
-                            <TextBlock Text="CONTROL DECK" Foreground="#5CE1E6" FontSize="10"
-                                       FontWeight="Bold" CharacterSpacing="150"/>
-                            <TextBlock Text="Visualizer" Foreground="#F2F6FC" FontSize="25"
+                    <StackPanel Spacing="17">
+                        <StackPanel Spacing="5">
+                            <TextBlock Text="WALLPAPER STUDIO" Foreground="#69DDE2" FontSize="9"
+                                       FontWeight="Bold" CharacterSpacing="155"/>
+                            <TextBlock Text="Choose your vibe." Foreground="#F2F6FC" FontSize="25"
                                        FontWeight="SemiBold"/>
-                            <TextBlock Text="Choose the look for your desktop." Foreground="#8797AB"
-                                       FontSize="12" TextWrapping="Wrap"/>
+                            <TextBlock Text="Pick a visualizer, then apply it to your Windows desktop."
+                                       Foreground="#889AAF" FontSize="11" TextWrapping="Wrap"/>
                         </StackPanel>
 
                         <StackPanel Spacing="9">
-                            <TextBlock Text="VISUAL STYLE" Foreground="#91A2B8" FontSize="10"
-                                       FontWeight="SemiBold" CharacterSpacing="120"/>
-                            <Button x:Name="BarsButton" Tag="Bars" Click="ModeButton_Click"
-                                    HorizontalContentAlignment="Left" Background="#153044"
-                                    Foreground="#70E9EC" BorderBrush="#26566A" BorderThickness="1"
-                                    Padding="14,12" CornerRadius="10">
-                                <StackPanel Orientation="Horizontal" Spacing="10">
-                                    <TextBlock Text="▥" FontSize="17"/>
-                                    <TextBlock Text="Spectrum bars" FontSize="13"/>
-                                </StackPanel>
+                            <TextBlock Text="01  /  VISUALIZER" Foreground="#91A4BA" FontSize="9"
+                                       FontWeight="SemiBold" CharacterSpacing="130"/>
+                            <Button x:Name="AuroraButton" Tag="Aurora" Click="ModeButton_Click"
+                                    HorizontalContentAlignment="Stretch" Background="#142D3D"
+                                    Foreground="#EAFBFF" BorderBrush="#3B8994" BorderThickness="1"
+                                    Padding="12" CornerRadius="13">
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="64"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Border Width="64" Height="48" CornerRadius="9" Grid.Column="0">
+                                        <Border.Background>
+                                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                                <GradientStop Color="#0A4D61" Offset="0"/>
+                                                <GradientStop Color="#3652A4" Offset="0.55"/>
+                                                <GradientStop Color="#803D96" Offset="1"/>
+                                            </LinearGradientBrush>
+                                        </Border.Background>
+                                        <StackPanel Orientation="Horizontal" Spacing="3"
+                                                    HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <Border Width="4" Height="13" Background="#72F0E7" CornerRadius="2"/>
+                                            <Border Width="4" Height="27" Background="#8DD9FF" CornerRadius="2"/>
+                                            <Border Width="4" Height="19" Background="#B4A2FF" CornerRadius="2"/>
+                                            <Border Width="4" Height="33" Background="#F09CE8" CornerRadius="2"/>
+                                            <Border Width="4" Height="16" Background="#8DD9FF" CornerRadius="2"/>
+                                        </StackPanel>
+                                    </Border>
+                                    <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+                                        <TextBlock Text="Aurora Spectrum" FontSize="13" FontWeight="SemiBold"/>
+                                        <TextBlock Text="Liquid neon bars + sound wave" FontSize="10"
+                                                   Foreground="#A7BBCB"/>
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="2" Text="✦" Foreground="#75E8E8"
+                                               FontSize="16" VerticalAlignment="Center"/>
+                                </Grid>
                             </Button>
-                            <Button x:Name="WaveButton" Tag="Waveform" Click="ModeButton_Click"
-                                    HorizontalContentAlignment="Left" Background="#111D2B"
-                                    Foreground="#B5C1D0" Padding="14,12" CornerRadius="10">
-                                <StackPanel Orientation="Horizontal" Spacing="10">
-                                    <TextBlock Text="〜" FontSize="17"/>
-                                    <TextBlock Text="Flowing waveform" FontSize="13"/>
-                                </StackPanel>
-                            </Button>
-                            <Button x:Name="CircleButton" Tag="Circular" Click="ModeButton_Click"
-                                    HorizontalContentAlignment="Left" Background="#111D2B"
-                                    Foreground="#B5C1D0" Padding="14,12" CornerRadius="10">
-                                <StackPanel Orientation="Horizontal" Spacing="10">
-                                    <TextBlock Text="◎" FontSize="17"/>
-                                    <TextBlock Text="Circular spectrum" FontSize="13"/>
-                                </StackPanel>
+
+                            <Button x:Name="OrbitButton" Tag="Orbit" Click="ModeButton_Click"
+                                    HorizontalContentAlignment="Stretch" Background="#111C2B"
+                                    Foreground="#C6D2E0" BorderBrush="#223349" BorderThickness="1"
+                                    Padding="12" CornerRadius="13">
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="64"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Border Width="64" Height="48" CornerRadius="9" Grid.Column="0">
+                                        <Border.Background>
+                                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                                <GradientStop Color="#171A4B" Offset="0"/>
+                                                <GradientStop Color="#342A78" Offset="0.55"/>
+                                                <GradientStop Color="#762B71" Offset="1"/>
+                                            </LinearGradientBrush>
+                                        </Border.Background>
+                                        <Grid>
+                                            <Ellipse Width="27" Height="27" Stroke="#8BD6FF" StrokeThickness="2"
+                                                     HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                            <Ellipse Width="17" Height="17" Stroke="#E0A5FF" StrokeThickness="1.5"
+                                                     HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                            <Ellipse Width="5" Height="5" Fill="#F5C4FF"
+                                                     HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Grid>
+                                    </Border>
+                                    <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+                                        <TextBlock Text="Neon Orbit" FontSize="13" FontWeight="SemiBold"/>
+                                        <TextBlock Text="Cosmic circular audio reactor" FontSize="10"
+                                                   Foreground="#94A9BE"/>
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="2" Text="✧" Foreground="#BDA7FF"
+                                               FontSize="16" VerticalAlignment="Center"/>
+                                </Grid>
                             </Button>
                         </StackPanel>
 
-                        <Border Height="1" Background="#1D2A3A"/>
+                        <Border Height="1" Background="#203044"/>
 
                         <StackPanel Spacing="8">
-                            <TextBlock Text="AUDIO OUTPUT" Foreground="#91A2B8" FontSize="10"
-                                       FontWeight="SemiBold" CharacterSpacing="120"/>
-                            <ComboBox x:Name="DeviceComboBox" PlaceholderText="Select output device"
+                            <TextBlock Text="02  /  AUDIO SOURCE" Foreground="#91A4BA" FontSize="9"
+                                       FontWeight="SemiBold" CharacterSpacing="130"/>
+                            <ComboBox x:Name="DeviceComboBox" PlaceholderText="Choose output device"
                                       HorizontalAlignment="Stretch" Background="#142235"
                                       Foreground="#E5EDF7" SelectionChanged="DeviceComboBox_SelectionChanged"/>
-                            <TextBlock Text="Captures the Windows output mix, including browsers, music players and games."
-                                       Foreground="#718198" FontSize="11" TextWrapping="Wrap"/>
-                            <Grid ColumnSpacing="8">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="*"/>
-                                </Grid.ColumnDefinitions>
-                                <Button Grid.Column="0" x:Name="StartButton" Click="StartButton_Click"
-                                        Background="#47D5D8" Foreground="#06131B" FontWeight="Bold"
-                                        CornerRadius="10" Padding="12,11">Start capture</Button>
-                                <Button Grid.Column="1" x:Name="StopButton" Click="StopButton_Click"
-                                        Background="#1A293B" Foreground="#D0DCE9" CornerRadius="10"
-                                        Padding="12,11" IsEnabled="False">Stop</Button>
-                            </Grid>
+                            <TextBlock Text="PulseWall listens to the selected Windows output mix. Spotify, browsers, games and other players work without separate integrations."
+                                       Foreground="#788CA3" FontSize="10" TextWrapping="Wrap"/>
                         </StackPanel>
 
-                        <Border Height="1" Background="#1D2A3A"/>
+                        <Border Height="1" Background="#203044"/>
 
-                        <StackPanel Spacing="6">
-                            <TextBlock Text="SIGNAL" Foreground="#91A2B8" FontSize="10"
-                                       FontWeight="SemiBold" CharacterSpacing="120"/>
-                            <Grid ColumnSpacing="8">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Text="Input level" Foreground="#AEBBCD" FontSize="12"/>
-                                <TextBlock x:Name="LevelText" Grid.Column="1" Text="— dB"
-                                           Foreground="#5CE1E6" FontSize="12" FontWeight="SemiBold"/>
-                            </Grid>
-                            <ProgressBar x:Name="LevelBar" Minimum="0" Maximum="100" Value="0"
-                                         Height="5" Foreground="#54DDE2" Background="#203347"/>
-                            <TextBlock x:Name="SignalHint" Text="Ambient animation is running while audio is quiet."
-                                       Foreground="#718198" FontSize="11" TextWrapping="Wrap"/>
+                        <StackPanel Spacing="8">
+                            <TextBlock Text="03  /  DESKTOP" Foreground="#91A4BA" FontSize="9"
+                                       FontWeight="SemiBold" CharacterSpacing="130"/>
+                            <Button x:Name="ApplyButton" Click="ApplyButton_Click"
+                                    Background="#5ADDE0" Foreground="#06131B" FontWeight="Bold"
+                                    CornerRadius="12" Padding="14,14">
+                                <StackPanel Orientation="Horizontal" Spacing="8"
+                                            HorizontalAlignment="Center">
+                                    <TextBlock Text="✦" FontSize="16"/>
+                                    <TextBlock Text="Apply as wallpaper" FontSize="13"/>
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="RemoveButton" Click="RemoveButton_Click"
+                                    Background="#1A293B" Foreground="#D2DFEA" CornerRadius="12"
+                                    Padding="14,11" IsEnabled="False">Remove wallpaper</Button>
                         </StackPanel>
+
+                        <Border Background="#101F2C" BorderBrush="#1D3A4A" BorderThickness="1"
+                                CornerRadius="11" Padding="11">
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="LIVE AUDIO  /  LOCAL ONLY" Foreground="#65DDE0"
+                                           FontSize="9" FontWeight="Bold" CharacterSpacing="90"/>
+                                <TextBlock x:Name="SignalHint"
+                                           Text="Preview is animated. Apply to start listening and set the wallpaper."
+                                           Foreground="#91A6BA" FontSize="10" TextWrapping="Wrap"/>
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <ProgressBar x:Name="LevelBar" Minimum="0" Maximum="100" Value="0"
+                                                 Height="5" Foreground="#61DDE1" Background="#24394B"/>
+                                    <TextBlock x:Name="LevelText" Grid.Column="1" Text="IDLE"
+                                               Foreground="#9DC7D0" FontSize="9"/>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
                 </ScrollViewer>
             </Border>
@@ -141,60 +198,51 @@
                     <RowDefinition Height="*"/>
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
-                <Grid Grid.Row="0" ColumnSpacing="12">
+                <Grid Grid.Row="0" ColumnSpacing="10">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
                     <StackPanel Spacing="3">
-                        <TextBlock Text="LIVE PREVIEW" Foreground="#5CE1E6" FontSize="10"
+                        <TextBlock Text="WALLPAPER PREVIEW" Foreground="#68DDE2" FontSize="9"
                                    FontWeight="Bold" CharacterSpacing="150"/>
-                        <TextBlock Text="Your desktop, in motion." Foreground="#EDF4FC"
+                        <TextBlock Text="A little more life between every track." Foreground="#F1F6FC"
                                    FontSize="19" FontWeight="SemiBold"/>
                     </StackPanel>
-                    <Border Grid.Column="1" Background="#101D2B" CornerRadius="10"
-                            Padding="12,7" VerticalAlignment="Center">
-                        <TextBlock x:Name="StyleLabel" Text="SPECTRUM BARS" Foreground="#B6C8D8"
-                                   FontSize="10" FontWeight="SemiBold" CharacterSpacing="90"/>
+                    <Border Grid.Column="1" Background="#101D2B" CornerRadius="10" Padding="12,7"
+                            VerticalAlignment="Center">
+                        <TextBlock x:Name="StyleLabel" Text="AURORA SPECTRUM"
+                                   Foreground="#B8D9E0" FontSize="9"
+                                   FontWeight="SemiBold" CharacterSpacing="80"/>
                     </Border>
                 </Grid>
-
-                <Border Grid.Row="1" Background="#030812" BorderBrush="#263A50"
+                <Border Grid.Row="1" Background="#030812" BorderBrush="#263B50"
                         BorderThickness="1" CornerRadius="18" Padding="8">
                     <Grid>
-                        <canvas:CanvasControl x:Name="VisualizerCanvas"
-                                              Draw="VisualizerCanvas_Draw"
+                        <canvas:CanvasControl x:Name="PreviewCanvas" Draw="PreviewCanvas_Draw"
                                               ClearColor="#030812"/>
                         <StackPanel VerticalAlignment="Bottom" HorizontalAlignment="Left"
                                     Margin="18" Spacing="3" IsHitTestVisible="False">
-                            <TextBlock Text="PULSEWALL / PREVIEW" Foreground="#668096"
-                                       FontSize="9" CharacterSpacing="120"/>
-                            <TextBlock x:Name="PreviewStateText" Text="AMBIENT MODE"
-                                       Foreground="#A5C6D7" FontSize="11" FontWeight="SemiBold"/>
+                            <TextBlock Text="PULSEWALL  /  LIVE PREVIEW" Foreground="#718BA4"
+                                       FontSize="9" CharacterSpacing="110"/>
+                            <TextBlock x:Name="PreviewStateText" Text="AMBIENT ANIMATION"
+                                       Foreground="#B0C6D7" FontSize="10" FontWeight="SemiBold"/>
                         </StackPanel>
                     </Grid>
                 </Border>
-
-                <Grid Grid.Row="2" ColumnSpacing="10">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-                    <TextBlock Text="GPU-ACCELERATED PREVIEW  •  60 FPS TARGET"
-                               Foreground="#586C83" FontSize="9" CharacterSpacing="90"
+                <Grid Grid.Row="2">
+                    <TextBlock Text="WINDOWS DESKTOP  •  AUDIO-REACTIVE  •  NO CLOUD"
+                               Foreground="#62768B" FontSize="9" CharacterSpacing="80"
                                VerticalAlignment="Center"/>
-                    <TextBlock Grid.Column="1" Text="LOCAL PROCESSING  •  NO CLOUD AUDIO"
-                               Foreground="#586C83" FontSize="9" CharacterSpacing="55"
-                               VerticalAlignment="Center"/>
+                    <TextBlock Text="PULSEWALL  /  v0.4" Foreground="#62768B" FontSize="9"
+                               HorizontalAlignment="Right" VerticalAlignment="Center"/>
                 </Grid>
             </Grid>
         </Grid>
 
         <Grid Grid.Row="2">
-            <TextBlock Text="PULSEWALL  •  CHECKPOINT 03" Foreground="#53667D"
-                       FontSize="10" VerticalAlignment="Bottom"/>
-            <TextBlock Text="Made for the moments between tracks." Foreground="#637890"
-                       FontSize="10" HorizontalAlignment="Right" VerticalAlignment="Bottom"/>
+            <TextBlock Text="Built to disappear behind your icons — and come alive with your music."
+                       Foreground="#596E84" FontSize="9" VerticalAlignment="Bottom"/>
         </Grid>
     </Grid>
 </Window>
