@@ -1,51 +1,68 @@
 # PulseWall
 
-**Audio-reactive live wallpaper for Windows.** PulseWall turns the sound playing through your PC into a live spectrum wallpaper. When the system output is quiet, it transitions to a subtle animated idle spectrum instead of stopping.
+**A live Windows wallpaper that reacts to the sound playing on your PC.**
 
-> Current status: **Checkpoint 03 — Live visualizer preview**. The Windows preview app can render Spectrum Bars, Flowing Waveform, and Circular Spectrum, and capture the selected Windows output mix.
+PulseWall is designed to be simple: open the app, choose one of two visualizers, select your speaker/headphone output, and click **Apply as wallpaper**. It becomes the desktop background behind your icons and reacts to audio from Spotify, browsers, games, VLC, and other players. When playback stops, a subtle ambient animation continues.
 
-## Current implementation
+## The first two looks
 
-- .NET 10 core library with Hann-windowed radix-2 FFT and logarithmic frequency bands.
-- Attack/release smoothing and idle spectrum animation generator.
-- WASAPI loopback capture through NAudio 3.3.0.
-- Windows render-endpoint discovery and selectable output device.
-- Bounded float32 audio-packet channel and synthetic silence frames.
-- `PulseWall.Visualization`: rolling audio window, 64 spectrum bands, 256-point waveform, and idle transition.
-- `PulseWall.Windows`: unpackaged WinUI 3 application using Win2D CanvasControl.
-- Three renderer styles: Spectrum Bars, Flowing Waveform, and Circular Spectrum.
-- Windows CI builds the solution and runs the unit tests.
+- **Aurora Spectrum** — neon spectrum bars, soft glow, and a flowing audio line.
+- **Neon Orbit** — a circular audio reactor with glowing radial bars and orbital rings.
 
-## Run on Windows
+Both share the same live system-audio engine and idle animation.
 
-Requires .NET 10 SDK and Visual Studio with the WinUI / Windows App SDK development workload.
+## Current capabilities
 
-    dotnet restore PulseWall.sln
-    dotnet build PulseWall.sln --configuration Release
-    dotnet run --project src/PulseWall.Windows/PulseWall.Windows.csproj
+- Windows system-output capture using WASAPI loopback and NAudio 3.3.0.
+- 64-band FFT and attack/release smoothing.
+- Synthetic silence frames and ambient idle animation.
+- WinUI 3 control application with a live preview.
+- Win2D rendering shared by the preview and desktop wallpaper window.
+- Explorer WorkerW desktop hosting behind icons, with periodic re-attachment checks.
+- Apply/remove wallpaper controls; applying starts audio capture automatically.
+- Self-contained win-x64 single-file EXE publishing.
 
-In the app, choose an output device and press **Start capture**. Play audio in Spotify, a browser, VLC, a game, or another app. Select a visual style. Press **Stop** to return to the idle animation.
+## Get the Windows EXE
 
-## Audio probe
+The Windows package is built by GitHub Actions and uploaded as a workflow artifact after the build and tests pass. Download the latest successful **PulseWall Windows x64** artifact from the repository Actions page.
 
-The standalone console probe remains available:
+The archive contains:
 
-    dotnet run --project src/PulseWall.AudioProbe
+- PulseWall.exe
+- README-FIRST.txt
 
-## Checkpoint roadmap
+The EXE is unpackaged and self-contained, so .NET and the Windows App SDK do not need to be installed separately. WinUI single-file publishing extracts native/runtime dependencies to a temporary folder on first launch.
 
-| Checkpoint | Scope | Status |
-|---|---|---|
-| 01 | Core DSP, smoothing, idle spectrum, tests, CI | Complete |
-| 02 | WASAPI loopback capture, endpoint list, silence frames | Complete |
-| 03 | Visualizer engine and WinUI 3 preview | In review |
-| 04 | Control application polish and settings persistence | Planned |
-| 05 | Wallpaper host behind desktop icons | Planned / technical proof required |
-| 06 | Themes, multi-monitor support, performance tuning | Planned |
-| 07 | Installer, startup integration, release pipeline | Planned |
+## Build the package yourself
+
+On Windows with .NET 10 SDK, PowerShell, and Make installed:
+
+    make package
+
+Or:
+
+    powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1
+
+Output: artifacts/PulseWall-win-x64.zip
+
+## Use it
+
+1. Run PulseWall.exe.
+2. Select Aurora Spectrum or Neon Orbit.
+3. Choose the Windows output device you use for sound.
+4. Click **Apply as wallpaper**.
+5. Play music or a video. The wallpaper reacts automatically.
+6. Click **Remove wallpaper** to restore the normal Windows background.
+
+## Important first-release limitations
+
+- The first package targets Windows 10/11 x64 and the primary display.
+- Desktop hosting uses the Explorer WorkerW window hierarchy. This is a shell-integration technique and must be tested on supported Windows builds; it is not a Microsoft-documented public wallpaper API.
+- The first EXE is unsigned. Windows SmartScreen may show a reputation warning.
+- Multi-monitor support, settings persistence, startup integration, code signing, and installer polish are planned follow-ups.
 
 ## Privacy
 
-Audio capture and analysis are local. No audio is uploaded or stored by PulseWall.
+Audio is analyzed locally. PulseWall does not record, upload, or store your audio.
 
-See [architecture overview](docs/architecture/overview.md) and [checkpoint documentation](docs/checkpoints/).
+See docs/architecture/overview.md and docs/checkpoints/04-real-wallpaper-exe.md.

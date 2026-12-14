@@ -1,5 +1,3 @@
-using System.Globalization;
-using Microsoft.Graphics.Canvas;
 using Microsoft.Graphics.Canvas.UI.Xaml;
 using Microsoft.UI;
 using Microsoft.UI.Dispatching;
@@ -8,6 +6,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using PulseWall.Audio;
 using PulseWall.Visualization;
+using PulseWall.Windows.Rendering;
 using Windows.UI;
 
 namespace PulseWall.Windows;
@@ -21,9 +20,11 @@ public sealed partial class MainWindow : Window
     private WasapiLoopbackCaptureService? _capture;
     private CancellationTokenSource? _captureCancellation;
     private Task? _captureReader;
-    private VisualizationStyle _style = VisualizationStyle.SpectrumBars;
+    private WallpaperWindow? _wallpaperWindow;
+    private VisualizationStyle _style = VisualizationStyle.AuroraSpectrum;
     private DateTimeOffset _lastRender = DateTimeOffset.UtcNow;
-    private bool _isStartingOrStopping;
+    private bool _isBusy;
+    private bool _isClosing;
 
     public MainWindow()
     {
@@ -67,28 +68,27 @@ public sealed partial class MainWindow : Window
         _visualizer.Tick(elapsed, now);
 
         var snapshot = _visualizer.GetSnapshot();
-        VisualizerCanvas.Invalidate();
-        PreviewStateText.Text = snapshot.IsIdle ? "AMBIENT MODE" : "LIVE AUDIO";
+        PreviewCanvas.Invalidate();
+        PreviewStateText.Text = snapshot.IsIdle ? "AMBIENT ANIMATION" : "REACTING TO AUDIO";
         LevelBar.Value = Math.Clamp(snapshot.Rms * 400d, 0d, 100d);
         LevelText.Text = snapshot.Rms <= 0.00001f
-            ? "— dB"
+            ? "IDLE"
             : $"{20d * Math.Log10(snapshot.Rms):0.0} dB";
 
-        if (_capture?.State == AudioCaptureState.Capturing && !snapshot.IsIdle)
+        if (_wallpaperWindow?.IsAttached == true)
         {
-            StatusText.Text = "LISTENING";
+            StatusText.Text = snapshot.IsIdle ? "WALLPAPER ACTIVE" : "LIVE WALLPAPER";
             StatusIndicator.Fill = new SolidColorBrush(Color.FromArgb(255, 82, 225, 196));
-            SignalHint.Text = "Windows output audio is driving the visualizer.";
         }
         else if (_capture?.State == AudioCaptureState.Faulted)
         {
-            StatusText.Text = "CAPTURE ERROR";
+            StatusText.Text = "AUDIO ERROR";
             StatusIndicator.Fill = new SolidColorBrush(Color.FromArgb(255, 255, 145, 110));
             SignalHint.Text = _capture.LastError ?? "The audio endpoint stopped unexpectedly.";
         }
         else
         {
-            StatusText.Text = "IDLE PREVIEW";
+            StatusText.Text = "AMBIENT PREVIEW";
             StatusIndicator.Fill = new SolidColorBrush(Color.FromArgb(255, 112, 143, 167));
         }
     }
@@ -100,65 +100,114 @@ public sealed partial class MainWindow : Window
 
         _style = mode switch
         {
-            "Waveform" => VisualizationStyle.Waveform,
-            "Circular" => VisualizationStyle.CircularSpectrum,
-            _ => VisualizationStyle.SpectrumBars
+            "Orbit" => VisualizationStyle.NeonOrbit,
+            _ => VisualizationStyle.AuroraSpectrum
         };
 
-        SetModeButton(BarsButton, _style == VisualizationStyle.SpectrumBars);
-        SetModeButton(WaveButton, _style == VisualizationStyle.Waveform);
-        SetModeButton(CircleButton, _style == VisualizationStyle.CircularSpectrum);
-        StyleLabel.Text = _style switch
-        {
-            VisualizationStyle.Waveform => "FLOWING WAVEFORM",
-            VisualizationStyle.CircularSpectrum => "CIRCULAR SPECTRUM",
-            _ => "SPECTRUM BARS"
-        };
-        VisualizerCanvas.Invalidate();
+        SetModeButton(AuroraButton, _style == VisualizationStyle.AuroraSpectrum);
+        SetModeButton(OrbitButton, _style == VisualizationStyle.NeonOrbit);
+        StyleLabel.Text = _style == VisualizationStyle.NeonOrbit ? "NEON ORBIT" : "AURORA SPECTRUM";
+        _wallpaperWindow?.SetStyle(_style);
+        PreviewCanvas.Invalidate();
     }
 
     private static void SetModeButton(Button button, bool selected)
     {
         button.Background = new SolidColorBrush(selected
-            ? Color.FromArgb(255, 21, 48, 68)
-            : Color.FromArgb(255, 17, 29, 43));
+            ? Color.FromArgb(255, 20, 45, 61)
+            : Color.FromArgb(255, 17, 28, 43));
         button.Foreground = new SolidColorBrush(selected
-            ? Color.FromArgb(255, 112, 233, 236)
-            : Color.FromArgb(255, 181, 193, 208));
+            ? Color.FromArgb(255, 234, 251, 255)
+            : Color.FromArgb(255, 198, 210, 224));
         button.BorderBrush = new SolidColorBrush(selected
-            ? Color.FromArgb(255, 38, 86, 106)
-            : Color.FromArgb(0, 0, 0, 0));
-        button.BorderThickness = new Thickness(selected ? 1 : 0);
+            ? Color.FromArgb(255, 59, 137, 148)
+            : Color.FromArgb(255, 34, 51, 73));
+        button.BorderThickness = new Thickness(1);
     }
 
-    private async void StartButton_Click(object sender, RoutedEventArgs e)
+    private async void ApplyButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_isStartingOrStopping || _capture?.State == AudioCaptureState.Capturing)
+        if (_isBusy)
             return;
 
-        _isStartingOrStopping = true;
-        StartButton.IsEnabled = false;
-        SignalHint.Text = "Starting Windows audio capture…";
+        _isBusy = true;
+        ApplyButton.IsEnabled = false;
+        SignalHint.Text = "Starting audio capture and applying your wallpaper…";
 
         try
         {
-            await StopCaptureAsync();
-            var selectedDevice = DeviceComboBox.SelectedItem as AudioOutputDevice;
-            _capture = new WasapiLoopbackCaptureService(new AudioCaptureOptions
-            {
-                DeviceId = selectedDevice?.Id,
-                SampleRate = 48_000,
-                Channels = 2,
-                BufferLengthMilliseconds = 60,
-                SilenceTimeoutMilliseconds = 140,
-                SilenceFrameIntervalMilliseconds = 40,
-                QueueCapacity = 8
-            });
+            await StartCaptureAsync();
 
-            _captureCancellation = new CancellationTokenSource();
-            await _capture.StartAsync(_captureCancellation.Token);
-            var capture = _capture;
-            var token = _captureCancellation.Token;
+            if (_wallpaperWindow is not null)
+            {
+                _wallpaperWindow.SetStyle(_style);
+                if (!_wallpaperWindow.EnsureAttached(out var reattachError))
+                    throw new InvalidOperationException(reattachError);
+            }
+            else
+            {
+                var wallpaper = new WallpaperWindow(_visualizer, _style);
+                wallpaper.Activate();
+
+                if (!wallpaper.TryAttachToDesktop(out var attachError))
+                {
+                    wallpaper.Close();
+                    throw new InvalidOperationException(attachError);
+                }
+
+                _wallpaperWindow = wallpaper;
+                wallpaper.Closed += (_, _) =>
+                {
+                    if (ReferenceEquals(_wallpaperWindow, wallpaper))
+                        _wallpaperWindow = null;
+                };
+            }
+
+            RemoveButton.IsEnabled = true;
+            SignalHint.Text = $"Applied {(_style == VisualizationStyle.NeonOrbit ? "Neon Orbit" : "Aurora Spectrum")} to the desktop. Play anything to make it react.";
+            StatusText.Text = "WALLPAPER ACTIVE";
+        }
+        catch (Exception exception)
+        {
+            SignalHint.Text = $"Could not apply wallpaper: {exception.Message}";
+            StatusText.Text = "NOT APPLIED";
+            if (_wallpaperWindow is null)
+                await StopCaptureAsync();
+        }
+        finally
+        {
+            ApplyButton.IsEnabled = true;
+            _isBusy = false;
+        }
+    }
+
+    private async Task StartCaptureAsync()
+    {
+        if (_capture?.State == AudioCaptureState.Capturing)
+            return;
+
+        await StopCaptureAsync();
+
+        var selectedDevice = DeviceComboBox.SelectedItem as AudioOutputDevice;
+        var capture = new WasapiLoopbackCaptureService(new AudioCaptureOptions
+        {
+            DeviceId = selectedDevice?.Id,
+            SampleRate = 48_000,
+            Channels = 2,
+            BufferLengthMilliseconds = 60,
+            SilenceTimeoutMilliseconds = 140,
+            SilenceFrameIntervalMilliseconds = 40,
+            QueueCapacity = 8
+        });
+
+        var cancellation = new CancellationTokenSource();
+        _capture = capture;
+        _captureCancellation = cancellation;
+
+        try
+        {
+            await capture.StartAsync(cancellation.Token);
+            var token = cancellation.Token;
             _captureReader = Task.Run(async () =>
             {
                 try
@@ -168,51 +217,47 @@ public sealed partial class MainWindow : Window
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested)
                 {
-                    // Expected during Stop.
+                    // Expected during removal or application shutdown.
                 }
                 catch (Exception exception)
                 {
                     DispatcherQueue.TryEnqueue(() =>
                     {
                         SignalHint.Text = $"Audio stream ended: {exception.Message}";
-                        StatusText.Text = "CAPTURE ERROR";
+                        StatusText.Text = "AUDIO ERROR";
                     });
                 }
             }, CancellationToken.None);
-
-            StopButton.IsEnabled = true;
-            SignalHint.Text = $"Listening to {capture.DeviceName ?? "the default Windows output"}.";
         }
-        catch (Exception exception)
+        catch
         {
             await StopCaptureAsync();
-            SignalHint.Text = $"Could not start capture: {exception.Message}";
-            StatusText.Text = "CAPTURE ERROR";
-        }
-        finally
-        {
-            StartButton.IsEnabled = true;
-            _isStartingOrStopping = false;
+            throw;
         }
     }
 
-    private async void StopButton_Click(object sender, RoutedEventArgs e)
+    private async void RemoveButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_isStartingOrStopping)
+        if (_isBusy)
             return;
 
-        _isStartingOrStopping = true;
-        StopButton.IsEnabled = false;
+        _isBusy = true;
+        RemoveButton.IsEnabled = false;
         try
         {
+            _wallpaperWindow?.Close();
+            _wallpaperWindow = null;
             await StopCaptureAsync();
-            SignalHint.Text = "Capture stopped. Ambient animation is still running.";
-            StatusText.Text = "IDLE PREVIEW";
+            SignalHint.Text = "Wallpaper removed. The normal Windows wallpaper is visible again.";
+            StatusText.Text = "AMBIENT PREVIEW";
+        }
+        catch (Exception exception)
+        {
+            SignalHint.Text = $"Wallpaper removal reported an issue: {exception.Message}";
         }
         finally
         {
-            StartButton.IsEnabled = true;
-            _isStartingOrStopping = false;
+            _isBusy = false;
         }
     }
 
@@ -252,144 +297,28 @@ public sealed partial class MainWindow : Window
     private void DeviceComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_capture?.State == AudioCaptureState.Capturing)
-            SignalHint.Text = "Stop capture before changing the selected output device.";
+            SignalHint.Text = "Remove the wallpaper before changing the audio output device.";
+    }
+
+    private void PreviewCanvas_Draw(CanvasControl sender, CanvasDrawEventArgs args)
+    {
+        var width = (float)PreviewCanvas.ActualWidth;
+        var height = (float)PreviewCanvas.ActualHeight;
+        if (width < 2f || height < 2f)
+            return;
+
+        WallpaperRenderer.Draw(args.DrawingSession, _visualizer.GetSnapshot(), _style, width, height);
     }
 
     private async void MainWindow_Closed(object sender, WindowEventArgs args)
     {
-        _renderTimer.Stop();
-        await StopCaptureAsync();
-    }
-
-    private void VisualizerCanvas_Draw(CanvasControl sender, CanvasDrawEventArgs args)
-    {
-        var width = (float)sender.ActualWidth;
-        var height = (float)sender.ActualHeight;
-        if (width < 2f || height < 2f)
+        if (_isClosing)
             return;
 
-        var snapshot = _visualizer.GetSnapshot();
-        var session = args.DrawingSession;
-        session.Clear(Color.FromArgb(255, 3, 8, 18));
-
-        // Soft ambient background glows give the preview depth without needing image assets.
-        session.FillCircle(new System.Numerics.Vector2(width * 0.18f, height * 0.48f),
-            Math.Min(width, height) * 0.24f, Color.FromArgb(12, 35, 202, 211));
-        session.FillCircle(new System.Numerics.Vector2(width * 0.83f, height * 0.53f),
-            Math.Min(width, height) * 0.28f, Color.FromArgb(10, 107, 74, 217));
-
-        switch (_style)
-        {
-            case VisualizationStyle.Waveform:
-                DrawWaveform(session, snapshot.Waveform, width, height);
-                break;
-            case VisualizationStyle.CircularSpectrum:
-                DrawCircular(session, snapshot.Bands, width, height);
-                break;
-            default:
-                DrawBars(session, snapshot.Bands, width, height);
-                break;
-        }
-    }
-
-    private static void DrawBars(CanvasDrawingSession session, float[] bands, float width, float height)
-    {
-        const float sidePadding = 34f;
-        const float bottomPadding = 54f;
-        var availableWidth = Math.Max(1f, width - (sidePadding * 2));
-        var availableHeight = Math.Max(1f, height - bottomPadding - 28f);
-        var gap = Math.Clamp(availableWidth / bands.Length * 0.32f, 2f, 7f);
-        var barWidth = Math.Max(1f, (availableWidth - (gap * (bands.Length - 1))) / bands.Length);
-
-        session.DrawLine(sidePadding, height - bottomPadding, width - sidePadding,
-            height - bottomPadding, Color.FromArgb(60, 112, 151, 180), 1f);
-
-        for (var index = 0; index < bands.Length; index++)
-        {
-            var level = Math.Clamp(bands[index], 0f, 1f);
-            var minimum = 2.5f;
-            var barHeight = Math.Max(minimum, level * availableHeight);
-            var x = sidePadding + index * (barWidth + gap);
-            var y = height - bottomPadding - barHeight;
-            var color = SpectrumColor(index / (float)Math.Max(1, bands.Length - 1), (byte)(175 + (level * 80)));
-            session.FillRoundedRectangle(x, y, barWidth, barHeight, barWidth * 0.45f,
-                barWidth * 0.45f, color);
-            if (level > 0.68f)
-                session.FillCircle(new System.Numerics.Vector2(x + (barWidth / 2), y),
-                    Math.Max(1.2f, barWidth * 0.35f), Color.FromArgb(100, 111, 246, 237));
-        }
-    }
-
-    private static void DrawWaveform(CanvasDrawingSession session, float[] points, float width, float height)
-    {
-        var centerY = height * 0.52f;
-        var amplitude = height * 0.34f;
-        var left = 32f;
-        var right = width - 32f;
-        var previous = new System.Numerics.Vector2(left, centerY);
-
-        for (var index = 0; index < points.Length; index++)
-        {
-            var x = left + (index / (float)(points.Length - 1)) * (right - left);
-            var y = centerY - (Math.Clamp(points[index], -1f, 1f) * amplitude);
-            var current = new System.Numerics.Vector2(x, y);
-            if (index > 0)
-            {
-                session.DrawLine(previous, current,
-                    SpectrumColor(index / (float)(points.Length - 1), 230), 2.8f);
-            }
-            previous = current;
-        }
-
-        session.DrawLine(left, centerY, right, centerY, Color.FromArgb(35, 126, 167, 190), 1f);
-    }
-
-    private static void DrawCircular(CanvasDrawingSession session, float[] bands, float width, float height)
-    {
-        var center = new System.Numerics.Vector2(width / 2f, height / 2f);
-        var radius = Math.Min(width, height) * 0.19f;
-        session.DrawEllipse(center, radius, radius, Color.FromArgb(70, 105, 160, 186), 1.5f);
-        session.DrawEllipse(center, radius * 0.68f, radius * 0.68f, Color.FromArgb(50, 105, 160, 186), 1f);
-
-        for (var index = 0; index < bands.Length; index++)
-        {
-            var angle = ((Math.PI * 2d * index) / bands.Length) - (Math.PI / 2d);
-            var level = Math.Clamp(bands[index], 0f, 1f);
-            var inner = radius + 8f;
-            var outer = inner + 8f + (level * radius * 0.62f);
-            var start = new System.Numerics.Vector2(
-                center.X + (float)Math.Cos(angle) * inner,
-                center.Y + (float)Math.Sin(angle) * inner);
-            var end = new System.Numerics.Vector2(
-                center.X + (float)Math.Cos(angle) * outer,
-                center.Y + (float)Math.Sin(angle) * outer);
-            session.DrawLine(start, end,
-                SpectrumColor(index / (float)bands.Length, (byte)(160 + (level * 95))),
-                Math.Max(2f, radius * 0.028f));
-            session.FillCircle(end, 1.8f, Color.FromArgb(140, 123, 237, 238));
-        }
-
-        session.FillCircle(center, 5f, Color.FromArgb(255, 93, 227, 228));
-        session.FillCircle(center, 2f, Color.FromArgb(255, 225, 250, 255));
-    }
-
-    private static Color SpectrumColor(float position, byte alpha)
-    {
-        position = Math.Clamp(position, 0f, 1f);
-        var stops = new[]
-        {
-            Color.FromArgb(alpha, 58, 220, 226),
-            Color.FromArgb(alpha, 78, 160, 245),
-            Color.FromArgb(alpha, 159, 112, 248),
-            Color.FromArgb(alpha, 232, 115, 203)
-        };
-        var scaled = position * (stops.Length - 1);
-        var first = Math.Min((int)scaled, stops.Length - 2);
-        var blend = scaled - first;
-        return Color.FromArgb(
-            alpha,
-            (byte)(stops[first].R + ((stops[first + 1].R - stops[first].R) * blend)),
-            (byte)(stops[first].G + ((stops[first + 1].G - stops[first].G) * blend)),
-            (byte)(stops[first].B + ((stops[first + 1].B - stops[first].B) * blend)));
+        _isClosing = true;
+        _renderTimer.Stop();
+        _wallpaperWindow?.Close();
+        _wallpaperWindow = null;
+        await StopCaptureAsync();
     }
 }
