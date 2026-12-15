@@ -101,7 +101,7 @@ public sealed class AudioVisualizationEngineTests
         Assert.True(strongerAudio > fadeIn);
         Assert.True(strongerAudio < 1f);
 
-        engine.Tick(TimeSpan.FromSeconds(2), capturedAt.AddSeconds(2));
+        engine.Tick(TimeSpan.FromMilliseconds(300), capturedAt.AddMilliseconds(400));
         var fadeOut = engine.GetSnapshot();
         Assert.True(fadeOut.AudioBlend < strongerAudio);
         Assert.True(fadeOut.AudioBlend > 0f);
