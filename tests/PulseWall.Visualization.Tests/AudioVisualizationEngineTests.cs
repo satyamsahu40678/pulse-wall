@@ -32,8 +32,10 @@ public sealed class AudioVisualizationEngineTests
             samples[(index * 2) + 1] = value;
         }
 
-        var frame = new AudioCaptureFrame(samples, 2, sampleRate, DateTimeOffset.UtcNow.AddMilliseconds(100));
+        var capturedAt = DateTimeOffset.UtcNow;
+        var frame = new AudioCaptureFrame(samples, 2, sampleRate, capturedAt);
         engine.ProcessFrame(frame);
+        engine.Tick(TimeSpan.FromMilliseconds(100), capturedAt.AddMilliseconds(100));
 
         var snapshot = engine.GetSnapshot();
         Assert.False(snapshot.IsIdle);
@@ -51,9 +53,10 @@ public sealed class AudioVisualizationEngineTests
             samples[index] = 0.7f * MathF.Sin(2f * MathF.PI * 440f * index / 48_000f);
 
         engine.ProcessFrame(new AudioCaptureFrame(samples, 1, 48_000, now));
+        engine.Tick(TimeSpan.FromMilliseconds(100), now.AddMilliseconds(100));
         Assert.False(engine.GetSnapshot().IsIdle);
 
-        engine.Tick(TimeSpan.FromMilliseconds(16), now.AddMilliseconds(250));
+        engine.Tick(TimeSpan.FromSeconds(2), now.AddSeconds(2));
         Assert.True(engine.GetSnapshot().IsIdle);
     }
 
@@ -66,9 +69,11 @@ public sealed class AudioVisualizationEngineTests
         for (var index = 0; index < samples.Length; index++)
             samples[index] = 0.7f * MathF.Sin(2f * MathF.PI * 300f * index / 48_000f);
         engine.ProcessFrame(new AudioCaptureFrame(samples, 1, 48_000, now));
+        engine.Tick(TimeSpan.FromMilliseconds(100), now.AddMilliseconds(100));
 
         var silence = new AudioCaptureFrame(new float[1024], 2, 48_000, now.AddMilliseconds(300), isSilentPacket: true, isSyntheticSilence: true);
         engine.ProcessFrame(silence);
+        engine.Tick(TimeSpan.FromSeconds(2), now.AddSeconds(2));
 
         Assert.True(engine.GetSnapshot().IsIdle);
     }
