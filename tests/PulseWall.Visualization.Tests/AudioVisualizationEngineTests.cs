@@ -35,7 +35,7 @@ public sealed class AudioVisualizationEngineTests
         var capturedAt = DateTimeOffset.UtcNow;
         var frame = new AudioCaptureFrame(samples, 2, sampleRate, capturedAt);
         engine.ProcessFrame(frame);
-        engine.Tick(TimeSpan.FromMilliseconds(32), capturedAt.AddMilliseconds(32));
+        engine.Tick(TimeSpan.FromMilliseconds(60), capturedAt.AddMilliseconds(60));
 
         var snapshot = engine.GetSnapshot();
         Assert.False(snapshot.IsIdle);
