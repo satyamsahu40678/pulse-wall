@@ -97,11 +97,13 @@ public sealed class AudioVisualizationEngine
             // Only actual WASAPI packets update playback freshness. Synthetic silence
             // advances spectrum decay, but must not keep an ended audio stream "fresh".
             if (!frame.IsSyntheticSilence)
-            {
                 _lastRealPcmFrameAt = packetAt;
-                // A real silent packet is an immediate, explicit stop signal.
-                _hasAudioSignal = !frame.IsSilentPacket && _audioRms >= AudioSignalThreshold;
-            }
+
+            // Both a real WASAPI silent packet and the first synthetic silence frame
+            // are explicit release signals. Synthetic frames never extend freshness.
+            _hasAudioSignal = !frame.IsSyntheticSilence &&
+                              !frame.IsSilentPacket &&
+                              _audioRms >= AudioSignalThreshold;
 
             // Continue easing spectrum bands toward zero during silence so the last
             // music frame cannot remain frozen underneath the crossfade.
