@@ -35,6 +35,7 @@ public sealed partial class MainWindow : Window
     private bool _isClosing;
     private bool _isInitializing = true;
     private bool _isSyncingWallpaperTargets;
+    private bool _secondScreenFallback;
     private DateTimeOffset _captureStartedAtUtc = DateTimeOffset.MinValue;
 
     public MainWindow(bool restoreWallpaperOnStartup = false)
@@ -89,8 +90,8 @@ public sealed partial class MainWindow : Window
             var monitors = _displayTopology.GetActiveMonitors();
             var virtualBounds = _displayTopology.GetVirtualScreenBounds();
             var layout = DisplayModeLabel(_displayMode);
-            var fallback = IsSecondScreenFallback(monitors);
-            var suffix = fallback ? " · second screen unavailable — using PC screen" : string.Empty;
+            _secondScreenFallback = IsSecondScreenFallback(monitors);
+            var suffix = _secondScreenFallback ? " · second screen unavailable — using PC screen" : string.Empty;
             DisplaySummary.Text = $"{monitors.Count} connected display(s) · wallpaper: {layout}{suffix} · virtual desktop {virtualBounds.Width} × {virtualBounds.Height}";
         }
         catch (Exception exception)
@@ -162,8 +163,7 @@ public sealed partial class MainWindow : Window
         {
             StatusText.Text = snapshot.IsIdle ? "WALLPAPER ACTIVE" : "LIVE WALLPAPER";
             StatusIndicator.Fill = new SolidColorBrush(Color.FromArgb(255, 82, 225, 196));
-            var fallback = IsSecondScreenFallback(_displayTopology.GetActiveMonitors());
-            var fallbackLabel = fallback ? " · second screen unavailable — using PC screen" : string.Empty;
+            var fallbackLabel = _secondScreenFallback ? " · second screen unavailable — using PC screen" : string.Empty;
             DisplaySummary.Text = $"{DisplayModeLabel(_displayMode)} · {_wallpaperWindows.Count} wallpaper surface(s) active{fallbackLabel}";
 
             var attachError = _wallpaperWindows.Values
@@ -233,8 +233,7 @@ public sealed partial class MainWindow : Window
 
             RemoveButton.IsEnabled = _wallpaperWindows.Count > 0;
             SaveCurrentPreferences(wallpaperWasActive: _wallpaperWindows.Count > 0);
-            var fallback = IsSecondScreenFallback(_displayTopology.GetActiveMonitors());
-            SignalHint.Text = fallback
+            SignalHint.Text = _secondScreenFallback
                 ? "Second screen is not connected, so PulseWall is using the PC screen. Windows display settings were not changed."
                 : $"Applied {(_style == VisualizationStyle.NeonOrbit ? "Neon Orbit" : "Aurora Spectrum")} to {DisplayModeLabel(_displayMode)}. Windows display settings were not changed.";
             StatusText.Text = "WALLPAPER ACTIVE";
