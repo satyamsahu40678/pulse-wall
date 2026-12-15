@@ -56,40 +56,40 @@ internal static class WallpaperRenderer
         DrawAuroraAtmosphere(session, width, height, time);
         DrawAuroraRibbons(session, width, height, time);
 
-        const int barCount = 192;
-        const float sidePadding = 10f;
-        var baseline = height * 0.82f;
-        var availableWidth = Math.Max(1f, width - sidePadding * 2f);
-        var availableHeight = height * 0.70f;
-        var gap = Math.Clamp(availableWidth / barCount * 0.23f, 1f, 4.5f);
-        var previousSpectrumPeak = System.Numerics.Vector2.Zero;
+        // Keep the original 128-bar mirrored spectrum and its original styling.
+        // Only the horizontal padding is removed so the same design spans the full display.
+        const int barCount = 128;
+        const float sidePadding = 0f;
+        var baseline = height * 0.77f;
+        var availableWidth = Math.Max(1f, width);
+        var availableHeight = height * 0.55f;
+        var gap = Math.Clamp(availableWidth / barCount * 0.28f, 1.5f, 7f);
         var barWidth = Math.Max(1.2f, (availableWidth - gap * (barCount - 1)) / barCount);
 
-        // A soft horizon makes the equalizer feel anchored in the wallpaper.
+        // A soft horizon makes the equalizer feel anchored across the full screen.
         session.DrawLine(
-            sidePadding - 8f,
+            0f,
             baseline + 1f,
-            width - sidePadding + 8f,
+            width,
             baseline + 1f,
             Color.FromArgb(38, 90, 189, 223),
             1f);
 
         for (var index = 0; index < barCount; index++)
         {
-            var bandPosition = index * (bands.Length - 1d) / (barCount - 1d);
-            var lowerBand = Math.Clamp((int)Math.Floor(bandPosition), 0, bands.Length - 1);
-            var upperBand = Math.Min(lowerBand + 1, bands.Length - 1);
-            var bandFraction = (float)(bandPosition - lowerBand);
-            var level = Math.Clamp(
-                bands[lowerBand] + (bands[upperBand] - bands[lowerBand]) * bandFraction,
-                0f,
-                1f);
+            var mirroredIndex = index < barCount / 2
+                ? index
+                : barCount - 1 - index;
+            var bandIndex = Math.Clamp(
+                (int)Math.Round(mirroredIndex * (bands.Length - 1d) / (barCount / 2d - 1d)),
+                0,
+                bands.Length - 1);
+            var level = Math.Clamp(bands[bandIndex], 0f, 1f);
             var shaped = MathF.Pow(level, 0.78f);
-            var barHeight = Math.Max(2f, 5f + shaped * availableHeight);
+            var barHeight = Math.Max(3f, 7f + shaped * availableHeight);
             var x = sidePadding + index * (barWidth + gap);
             var y = baseline - barHeight;
             var color = ColorAt(AuroraPalette, index / (float)(barCount - 1), 232);
-            var spectrumPeak = new System.Numerics.Vector2(x + barWidth * 0.5f, y - 2.5f);
 
             // Long translucent rails remain visible in idle mode.
             session.FillRoundedRectangle(
@@ -101,7 +101,7 @@ internal static class WallpaperRenderer
                 barWidth * 0.5f,
                 Color.FromArgb(10, color.R, color.G, color.B));
 
-            // Wide glow pass, bright glass core, and a fine highlight cap.
+            // Original wide glow pass, bright glass core, and fine highlight cap.
             session.FillRoundedRectangle(
                 x - 2.2f,
                 y - 3f,
@@ -127,18 +127,6 @@ internal static class WallpaperRenderer
                 barWidth * 0.5f,
                 Color.FromArgb(225, 222, 250, 255));
 
-            // A continuous spectral trace rides just above the glowing bar caps.
-            // The broad pass creates a soft neon halo; the thin pass keeps the curve crisp.
-            if (index > 0)
-            {
-                var traceColor = ColorAt(AuroraPalette, index / (float)(barCount - 1), 190);
-                session.DrawLine(previousSpectrumPeak, spectrumPeak,
-                    Color.FromArgb(38, traceColor.R, traceColor.G, traceColor.B), 13f);
-                session.DrawLine(previousSpectrumPeak, spectrumPeak,
-                    Color.FromArgb(190, traceColor.R, traceColor.G, traceColor.B), 1.6f);
-            }
-            previousSpectrumPeak = spectrumPeak;
-
             // Short floor reflections add depth without making the desktop busy.
             session.FillRoundedRectangle(
                 x,
@@ -151,7 +139,7 @@ internal static class WallpaperRenderer
         }
 
         DrawWaveformLayers(session, waveform, width, height, time, audioBlend);
-        DrawFloatingParticles(session, width, height, time, 34, AuroraPalette);
+        DrawFloatingParticles(session, width, height, time, 24, AuroraPalette);
     }
 
     private static void DrawAuroraAtmosphere(CanvasDrawingSession session, float width, float height, double time)
@@ -180,7 +168,7 @@ internal static class WallpaperRenderer
             var color = ColorAt(AuroraPalette, 0.12f + layer * 0.22f, (byte)(24 - layer * 3));
 
             var previous = new System.Numerics.Vector2(0f, baseY);
-            const int segments = 120;
+            const int segments = 72;
             for (var point = 1; point <= segments; point++)
             {
                 var u = point / (float)segments;
@@ -193,11 +181,8 @@ internal static class WallpaperRenderer
 
                 var current = new System.Numerics.Vector2(x, y);
                 session.DrawLine(previous, current,
-                    Color.FromArgb(16, color.R, color.G, color.B),
-                    28f - layer * 3f);
-                session.DrawLine(previous, current,
-                    Color.FromArgb(36, color.R, color.G, color.B),
-                    8f - layer * 0.7f);
+                    Color.FromArgb(21, color.R, color.G, color.B),
+                    23f - layer * 2f);
                 session.DrawLine(previous, current,
                     Color.FromArgb(52, color.R, color.G, color.B),
                     1.25f);
@@ -214,7 +199,7 @@ internal static class WallpaperRenderer
             var amplitude = height * (0.10f - ribbon * 0.012f);
             var phase = time * (0.32d + ribbon * 0.06d) + ribbon * 2.3d;
             var previous = new System.Numerics.Vector2(0f, baseY);
-            const int segments = 144;
+            const int segments = 80;
 
             for (var point = 1; point <= segments; point++)
             {
@@ -227,9 +212,7 @@ internal static class WallpaperRenderer
                 var current = new System.Numerics.Vector2(x, y);
                 var color = ColorAt(AuroraPalette, u * 0.75f + ribbon * 0.08f, 160);
                 session.DrawLine(previous, current,
-                    Color.FromArgb(18, color.R, color.G, color.B), 20f);
-                session.DrawLine(previous, current,
-                    Color.FromArgb(38, color.R, color.G, color.B), 5f);
+                    Color.FromArgb(24, color.R, color.G, color.B), 16f);
                 session.DrawLine(previous, current,
                     Color.FromArgb(85, color.R, color.G, color.B), 1.2f);
                 previous = current;
@@ -256,7 +239,7 @@ internal static class WallpaperRenderer
             var alpha = (byte)(layer == 0 ? 190 : layer == 1 ? 46 : 20);
             var previous = new System.Numerics.Vector2(left, centerY);
 
-            for (var point = 0; point < waveform.Length; point++)
+            for (var point = 0; point < waveform.Length; point += 2)
             {
                 var u = point / (float)(waveform.Length - 1);
                 var x = left + u * (right - left);
@@ -419,7 +402,7 @@ internal static class WallpaperRenderer
 
     private static void DrawStarfield(CanvasDrawingSession session, float width, float height, double time)
     {
-        for (var index = 0; index < 110; index++)
+        for (var index = 0; index < 72; index++)
         {
             var x = (float)((index * 0.61803398875d) % 1d) * width;
             var y = (float)((index * 0.41421356237d) % 1d) * height;
