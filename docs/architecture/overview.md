@@ -23,7 +23,7 @@ All active Windows render endpoints → WASAPI loopback capture (NAudio) → aud
 - Requests float32 stereo at 48 kHz and validates the actual returned format.
 - Copies callback memory before handing frames to the bounded channel.
 - Records real packet count, sample-frame count, packet RMS, and last-packet time.
-- Quiet and synthetic-silence frames from the currently active route are forwarded to the DSP pipeline. Silence begins the audio-to-ambient release immediately; a different audible endpoint can take over without resetting the visualizer.
+- Only audible packets are placed on the shared route queue; silence from inactive endpoints is discarded. A single route-level timer emits one synthetic silence marker after about 180 ms without an audible packet, which starts the audio-to-ambient release. A different audible endpoint can take over without restarting the visualizer.
 - The UI exposes real-packet diagnostics to distinguish wrong endpoint routing from processing failures.
 
 ## Visualization
