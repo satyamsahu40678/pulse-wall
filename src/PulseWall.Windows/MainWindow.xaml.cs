@@ -16,17 +16,18 @@ namespace PulseWall.Windows;
 public sealed partial class MainWindow : Window
 {
     private readonly AudioVisualizationEngine _visualizer = new();
-    private readonly AudioOutputDeviceCatalog _deviceCatalog = new();
     private readonly DisplayTopologyService _displayTopology = new();
+    private readonly DisplayProjectionService _displayProjectionService = new();
     private readonly PulseWallSettingsStore _settingsStore = new();
     private readonly DispatcherQueueTimer _renderTimer;
 
     private PulseWallSettings _settings = new();
-    private WasapiLoopbackCaptureService? _capture;
+    private MultiEndpointLoopbackCaptureService? _capture;
     private CancellationTokenSource? _captureCancellation;
     private Task? _captureReader;
     private WallpaperWindow? _wallpaperWindow;
     private VisualizationStyle _style = VisualizationStyle.AuroraSpectrum;
+    private DisplayProjectionMode _displayMode = DisplayProjectionMode.Extend;
     private DateTimeOffset _lastRender = DateTimeOffset.UtcNow;
     private bool _isBusy;
     private bool _isClosing;
@@ -40,8 +41,9 @@ public sealed partial class MainWindow : Window
 
         _settings = _settingsStore.Load();
         _style = _settings.SelectedStyle;
+        _displayMode = _settings.SelectedDisplayMode;
+        DisplayModeComboBox.SelectedIndex = (int)_displayMode;
 
-        RefreshDevices();
         RefreshDisplaySummary();
         SetModeButton(AuroraButton, _style == VisualizationStyle.AuroraSpectrum);
         SetModeButton(OrbitButton, _style == VisualizationStyle.NeonOrbit);
@@ -67,43 +69,16 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private void RefreshDevices()
-    {
-        try
-        {
-            var devices = _deviceCatalog.GetActiveOutputDevices();
-            DeviceComboBox.ItemsSource = devices;
-            DeviceComboBox.DisplayMemberPath = nameof(AudioOutputDevice.Name);
-
-            var savedDevice = string.IsNullOrWhiteSpace(_settings.AudioDeviceId)
-                ? null
-                : devices.FirstOrDefault(device =>
-                    string.Equals(device.Id, _settings.AudioDeviceId, StringComparison.OrdinalIgnoreCase));
-
-            var selected = savedDevice
-                ?? devices.FirstOrDefault(device => device.IsDefault)
-                ?? devices.FirstOrDefault();
-
-            DeviceComboBox.SelectedItem = selected;
-
-            if (selected is null)
-                SignalHint.Text = "No active output device was found. Connect or enable a speaker/headphone device.";
-        }
-        catch (Exception exception)
-        {
-            SignalHint.Text = $"Unable to list audio devices: {exception.Message}";
-        }
-    }
-
     private void RefreshDisplaySummary()
     {
         try
         {
             var monitors = _displayTopology.GetActiveMonitors();
             var virtualBounds = _displayTopology.GetVirtualScreenBounds();
+            var layout = DisplayModeLabel(_displayMode);
             DisplaySummary.Text = monitors.Count == 1
-                ? $"1 display · {virtualBounds.Width} × {virtualBounds.Height}"
-                : $"{monitors.Count} displays · {virtualBounds.Width} × {virtualBounds.Height} virtual desktop";
+                ? $"{layout} · 1 active display · {virtualBounds.Width} × {virtualBounds.Height}"
+                : $"{layout} · {monitors.Count} active displays · {virtualBounds.Width} × {virtualBounds.Height} virtual desktop";
         }
         catch (Exception exception)
         {
@@ -127,46 +102,47 @@ public sealed partial class MainWindow : Window
             ? "IDLE"
             : $"{20d * Math.Log10(snapshot.Rms):0.0} dB";
 
-        if (_capture?.State == AudioCaptureState.Faulted)
+        if (_capture is not null && _capture.ActiveEndpointCount == 0 && _capture.LastError is not null)
         {
-            StatusText.Text = "AUDIO ERROR";
-            StatusIndicator.Fill = new SolidColorBrush(Color.FromArgb(255, 255, 145, 110));
-            SignalHint.Text = _capture.LastError ?? "The audio endpoint stopped unexpectedly.";
-            AudioDiagnosticsText.Text = "WASAPI capture faulted. Check the selected output and re-apply the wallpaper.";
+            StatusText.Text = "AUDIO SCAN";
+            StatusIndicator.Fill = new SolidColorBrush(Color.FromArgb(255, 255, 183, 112));
+            SignalHint.Text = _capture.LastError;
+            AudioEndpointSummary.Text = "Waiting for an available Windows playback output…";
+            AudioDiagnosticsText.Text = "No output endpoint is currently available.";
         }
-        else if (_capture?.State == AudioCaptureState.Capturing)
+        else if (_capture is not null)
         {
             var packetCount = _capture.PacketsReceived;
             var lastPacket = _capture.LastPacketAtUtc;
+            var endpointCount = _capture.ActiveEndpointCount;
+            AudioEndpointSummary.Text = endpointCount == 1
+                ? "Automatically monitoring 1 output device"
+                : $"Automatically monitoring {endpointCount} output devices";
 
-            if (packetCount == 0)
+            if (packetCount == 0 || lastPacket is null)
             {
                 var waitSeconds = _captureStartedAtUtc == DateTimeOffset.MinValue
                     ? 0d
                     : (now - _captureStartedAtUtc).TotalSeconds;
-                AudioDiagnosticsText.Text = $"0 real audio packets · {_capture.ActiveSampleRate} Hz · waiting for sound";
+                AudioDiagnosticsText.Text = $"{packetCount:N0} packets · waiting for audio on any output";
 
                 if (waitSeconds >= 2d)
-                {
-                    SignalHint.Text = $"Capture is open on {_capture.DeviceName ?? "the selected output"}, but Windows has not sent audio packets. Confirm music is routed to this exact output device.";
-                }
+                    SignalHint.Text = "Play audio on any active Windows output. PulseWall will follow the device carrying sound.";
             }
             else
             {
-                var packetAgeMs = lastPacket is null
-                    ? double.PositiveInfinity
-                    : (now - lastPacket.Value).TotalMilliseconds;
-                AudioDiagnosticsText.Text = $"{packetCount:N0} real packets · {_capture.ActiveSampleRate} Hz · RMS {_capture.LastPacketRms:0.000} · last {packetAgeMs:0} ms ago";
-
+                var packetAgeMs = (now - lastPacket.Value).TotalMilliseconds;
+                AudioDiagnosticsText.Text = $"{packetCount:N0} packets · {_capture.LastPacketRms:0.000} RMS · {packetAgeMs:0} ms ago";
                 if (packetAgeMs > 2_000)
-                    SignalHint.Text = "No fresh audio packet recently. Check the selected Windows output device and per-app audio routing.";
+                    SignalHint.Text = "Listening to all active outputs. Waiting for the next audible stream…";
                 else if (_wallpaperWindow?.IsAttached == true)
-                    SignalHint.Text = "Live system audio is reaching PulseWall.";
+                    SignalHint.Text = $"Live audio detected from {_capture.ActiveDeviceName ?? "a Windows output"}.";
             }
         }
         else
         {
-            AudioDiagnosticsText.Text = "No WASAPI capture running";
+            AudioEndpointSummary.Text = "Audio monitoring starts automatically when you apply.";
+            AudioDiagnosticsText.Text = "No audio monitoring running";
         }
 
         if (_wallpaperWindow?.IsAttached == true)
@@ -236,6 +212,10 @@ public sealed partial class MainWindow : Window
 
         try
         {
+            SignalHint.Text = $"Switching Windows to {DisplayModeLabel(_displayMode)}…";
+            await _displayProjectionService.ApplyAsync(_displayMode);
+            RefreshDisplaySummary();
+
             await StartCaptureAsync();
 
             if (_wallpaperWindow is not null)
@@ -297,15 +277,13 @@ public sealed partial class MainWindow : Window
 
     private async Task StartCaptureAsync()
     {
-        if (_capture?.State == AudioCaptureState.Capturing)
+        if (_capture?.ActiveEndpointCount > 0)
             return;
 
         await StopCaptureAsync();
 
-        var selectedDevice = DeviceComboBox.SelectedItem as AudioOutputDevice;
-        var capture = new WasapiLoopbackCaptureService(new AudioCaptureOptions
+        var capture = new MultiEndpointLoopbackCaptureService(new AudioCaptureOptions
         {
-            DeviceId = selectedDevice?.Id,
             SampleRate = 48_000,
             Channels = 2,
             BufferLengthMilliseconds = 60,
@@ -322,7 +300,12 @@ public sealed partial class MainWindow : Window
         {
             await capture.StartAsync(cancellation.Token);
             _captureStartedAtUtc = DateTimeOffset.UtcNow;
-            AudioDiagnosticsText.Text = $"Opened {capture.DeviceName} · {capture.ActiveSampleRate} Hz float32";
+            AudioEndpointSummary.Text = capture.ActiveEndpointCount == 1
+                ? "Automatically monitoring 1 output device"
+                : $"Automatically monitoring {capture.ActiveEndpointCount} output devices";
+            AudioDiagnosticsText.Text = "Waiting for audio on any active output…";
+            if (capture.ActiveEndpointCount == 0 && capture.LastError is not null)
+                SignalHint.Text = capture.LastError;
             var token = cancellation.Token;
             _captureReader = Task.Run(async () =>
             {
@@ -413,23 +396,25 @@ public sealed partial class MainWindow : Window
         _captureStartedAtUtc = DateTimeOffset.MinValue;
     }
 
-    private void DeviceComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private void DisplayModeComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_isInitializing)
+        if (_isInitializing || DisplayModeComboBox.SelectedIndex < 0)
             return;
 
-        if (DeviceComboBox.SelectedItem is AudioOutputDevice device)
-        {
-            SaveSettings(_settings with
-            {
-                AudioDeviceId = device.Id,
-                AudioDeviceName = device.Name
-            });
-        }
-
-        if (_capture?.State == AudioCaptureState.Capturing)
-            SignalHint.Text = "The new output device is saved. Remove and re-apply the wallpaper to switch the active capture stream.";
+        _displayMode = (DisplayProjectionMode)DisplayModeComboBox.SelectedIndex;
+        SaveSettings(_settings with { SelectedDisplayMode = _displayMode });
+        SignalHint.Text = $"{DisplayModeLabel(_displayMode)} will be applied before the wallpaper.";
     }
+
+    private static string DisplayModeLabel(DisplayProjectionMode mode) =>
+        mode switch
+        {
+            DisplayProjectionMode.PcScreenOnly => "PC screen only",
+            DisplayProjectionMode.SecondScreenOnly => "Second screen only",
+            DisplayProjectionMode.Duplicate => "Duplicate displays",
+            DisplayProjectionMode.Extend => "Extend displays",
+            _ => "Extend displays"
+        };
 
     private void StartupOptions_Click(object sender, RoutedEventArgs e)
     {
@@ -472,12 +457,10 @@ public sealed partial class MainWindow : Window
 
     private void SaveCurrentPreferences(bool wallpaperWasActive)
     {
-        var selectedDevice = DeviceComboBox.SelectedItem as AudioOutputDevice;
         SaveSettings(_settings with
         {
             SelectedStyle = _style,
-            AudioDeviceId = selectedDevice?.Id ?? _settings.AudioDeviceId,
-            AudioDeviceName = selectedDevice?.Name ?? _settings.AudioDeviceName,
+            SelectedDisplayMode = _displayMode,
             WallpaperWasActive = wallpaperWasActive
         });
     }
