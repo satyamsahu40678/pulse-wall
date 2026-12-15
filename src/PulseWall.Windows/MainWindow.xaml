@@ -139,14 +139,15 @@
 
                         <Border Height="1" Background="#203044"/>
 
-                        <StackPanel Spacing="8">
-                            <TextBlock Text="02  /  AUDIO SOURCE" Foreground="#91A4BA" FontSize="9"
+                        <StackPanel Spacing="7">
+                            <TextBlock Text="02  /  AUDIO INPUT" Foreground="#91A4BA" FontSize="9"
                                        FontWeight="SemiBold" CharacterSpacing="130"/>
-                            <ComboBox x:Name="DeviceComboBox" PlaceholderText="Choose output device"
-                                      HorizontalAlignment="Stretch" Background="#142235"
-                                      Foreground="#E5EDF7" SelectionChanged="DeviceComboBox_SelectionChanged"/>
-                            <TextBlock Text="PulseWall listens to the selected Windows output mix. Spotify, browsers, games and other players work without separate integrations."
+                            <TextBlock Text="Automatic output detection" Foreground="#E5EDF7"
+                                       FontSize="13" FontWeight="SemiBold"/>
+                            <TextBlock Text="PulseWall monitors every active Windows playback output and follows whichever one is carrying sound. No device selection needed."
                                        Foreground="#788CA3" FontSize="10" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="AudioEndpointSummary" Text="Audio monitoring starts when you apply."
+                                       Foreground="#6FD7E0" FontSize="10" TextWrapping="Wrap"/>
                             <TextBlock x:Name="DisplaySummary" Text="Detecting displays…"
                                        Foreground="#6FD7E0" FontSize="10"/>
                         </StackPanel>
@@ -154,7 +155,24 @@
                         <Border Height="1" Background="#203044"/>
 
                         <StackPanel Spacing="8">
-                            <TextBlock Text="03  /  DESKTOP" Foreground="#91A4BA" FontSize="9"
+                            <TextBlock Text="03  /  DISPLAY MODE" Foreground="#91A4BA" FontSize="9"
+                                       FontWeight="SemiBold" CharacterSpacing="130"/>
+                            <ComboBox x:Name="DisplayModeComboBox" HorizontalAlignment="Stretch"
+                                      Background="#142235" Foreground="#E5EDF7"
+                                      SelectionChanged="DisplayModeComboBox_SelectionChanged">
+                                <ComboBoxItem Content="PC screen only"/>
+                                <ComboBoxItem Content="Second screen only"/>
+                                <ComboBoxItem Content="Duplicate displays"/>
+                                <ComboBoxItem Content="Extend displays"/>
+                            </ComboBox>
+                            <TextBlock Text="Applies the Windows projection layout before setting the live wallpaper."
+                                       Foreground="#788CA3" FontSize="10" TextWrapping="Wrap"/>
+                        </StackPanel>
+
+                        <Border Height="1" Background="#203044"/>
+
+                        <StackPanel Spacing="8">
+                            <TextBlock Text="04  /  DESKTOP" Foreground="#91A4BA" FontSize="9"
                                        FontWeight="SemiBold" CharacterSpacing="130"/>
                             <Button x:Name="ApplyButton" Click="ApplyButton_Click"
                                     Background="#5ADDE0" Foreground="#06131B" FontWeight="Bold"
