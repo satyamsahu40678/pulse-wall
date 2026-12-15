@@ -151,8 +151,8 @@ public sealed partial class MainWindow : Window
             StatusText.Text = snapshot.IsIdle ? "WALLPAPER ACTIVE" : "LIVE WALLPAPER";
             StatusIndicator.Fill = new SolidColorBrush(Color.FromArgb(255, 82, 225, 196));
             DisplaySummary.Text = displayCount <= 1
-                ? $"Wallpaper active · {_wallpaperWindow.HostMode}"
-                : $"Wallpaper spans {displayCount} displays · {_wallpaperWindow.HostMode}";
+                ? $"{DisplayModeLabel(_displayMode)} · Wallpaper active · {_wallpaperWindow.HostMode}"
+                : $"{DisplayModeLabel(_displayMode)} · Wallpaper spans {displayCount} displays · {_wallpaperWindow.HostMode}";
 
             if (!string.IsNullOrWhiteSpace(_wallpaperWindow.LastAttachError))
                 SignalHint.Text = $"Wallpaper re-attach: {_wallpaperWindow.LastAttachError}";
