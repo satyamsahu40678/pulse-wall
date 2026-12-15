@@ -103,22 +103,30 @@ internal sealed class DesktopWallpaperHost : IDisposable
 
             var parentChanged = _parentHandle != desktop.Parent;
             var modeChanged = _mode != desktop.Mode;
-            if (parentChanged)
-            {
-                SetParent(_windowHandle, desktop.Parent);
-                if (GetParent(_windowHandle) != desktop.Parent)
-                {
-                    error = $"Windows refused to parent PulseWall to the {desktop.Mode} desktop surface (error {Marshal.GetLastWin32Error()}).";
-                    IsAttached = false;
-                    return false;
-                }
-            }
 
+            // Convert the WinUI top-level HWND to a child before changing its parent.
+            // SetParent does not update WS_CHILD/WS_POPUP automatically.
             ApplyWindowStyles(desktop.Mode, out error);
             if (!string.IsNullOrEmpty(error))
             {
                 IsAttached = false;
                 return false;
+            }
+
+            if (parentChanged)
+            {
+                SetLastError(0);
+                _ = SetParent(_windowHandle, desktop.Parent);
+                var actualParent = GetParent(_windowHandle);
+                if (actualParent != desktop.Parent)
+                {
+                    var nativeError = Marshal.GetLastWin32Error();
+                    error = $"Windows refused to parent PulseWall to the {desktop.Mode} desktop surface. " +
+                            $"Expected parent 0x{desktop.Parent.ToInt64():X}, actual 0x{actualParent.ToInt64():X}, " +
+                            $"Win32 error {nativeError}.";
+                    IsAttached = false;
+                    return false;
+                }
             }
 
             var origin = new NativePoint { X = virtualBounds.X, Y = virtualBounds.Y };
@@ -243,9 +251,11 @@ internal sealed class DesktopWallpaperHost : IDisposable
 
         if (raisedDesktop)
         {
-            var parent = shellViewParent;
-            var backgroundWorker = FindWindowEx(parent, IntPtr.Zero, "WorkerW", null);
-            return new DesktopTargets(parent, shellView, backgroundWorker, DesktopHostMode.RaisedProgman);
+            // On Windows 11 24H2+ the raised desktop surface is Progman itself.
+            // SHELLDLL_DefView may be discovered under another top-level shell
+            // window, but parenting the wallpaper to that sibling is not valid.
+            var backgroundWorker = FindWindowEx(programManager, IntPtr.Zero, "WorkerW", null);
+            return new DesktopTargets(programManager, shellView, backgroundWorker, DesktopHostMode.RaisedProgman);
         }
 
         var legacyWorker = FindLegacyWorkerAfterIconView(shellViewParent);
@@ -341,6 +351,9 @@ internal sealed class DesktopWallpaperHost : IDisposable
     private static extern IntPtr SendMessageTimeout(
         IntPtr window, uint message, IntPtr wParam, IntPtr lParam,
         uint flags, uint timeout, out IntPtr result);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern void SetLastError(uint errorCode);
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern IntPtr SetParent(IntPtr child, IntPtr newParent);
