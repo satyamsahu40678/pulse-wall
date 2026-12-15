@@ -13,9 +13,9 @@ public sealed class AudioVisualizationEngine
     private const int FftSize = 2048;
     private const int BandCount = 64;
     private const int WaveformPointCount = 256;
-    private static readonly TimeSpan AudioFrameFreshness = TimeSpan.FromMilliseconds(85);
-    private const float AudioSignalThreshold = 0.0015f;
-    private const double AudioAttackSeconds = 0.085d;
+    private static readonly TimeSpan AudioFrameFreshness = TimeSpan.FromMilliseconds(240);
+    private const float AudioSignalThreshold = 0.0005f;
+    private const double AudioAttackSeconds = 0.10d;
     private const double AudioReleaseSeconds = 0.58d;
 
     private readonly object _sync = new();
