@@ -37,7 +37,7 @@ All active Windows render endpoints → WASAPI loopback capture (NAudio) → aud
 
 ## Desktop hosting
 
-The host locates Explorer's `Progman`, `SHELLDLL_DefView`, and `WorkerW` windows. It distinguishes the classic and raised desktop hierarchies and places non-activating wallpaper HWNDs within requested monitor rectangles. PC screen only targets the primary monitor; Second screen only targets the first secondary monitor and falls back to primary if it disappears; Duplicate creates a wallpaper surface per monitor; Extend uses one virtual-desktop surface.
+The host locates Explorer's `Progman`, `SHELLDLL_DefView`, and `WorkerW` windows. It distinguishes the classic and raised desktop hierarchies and places non-activating wallpaper HWNDs within requested monitor rectangles. PC screen only targets the primary monitor; Second screen only targets the first secondary monitor and falls back to primary if it disappears; Duplicate creates an independently rendered wallpaper surface per monitor; Extend creates a monitor-sized surface on every display and renders each slice from one shared virtual-desktop coordinate space.
 
 This relies on Explorer shell implementation details, not a documented public API. Host logic is isolated in `DesktopWallpaperHost` and must be verified on physical Windows 10/11 builds. Explorer restarts and display-topology changes require real-device testing.
 
