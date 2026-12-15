@@ -281,11 +281,11 @@ public sealed partial class MainWindow : Window
         }
         catch (Exception exception)
         {
-            SignalHint.Text = $"Could not apply wallpaper: {exception.Message}";
-            StatusText.Text = "NOT APPLIED";
-            if (_wallpaperWindow is null)
-                await StopCaptureAsync();
-
+            SignalHint.Text = $"Could not apply wallpaper: {exception.Message} Audio capture remains active so the preview can still be tested.";
+            StatusText.Text = "WALLPAPER NOT APPLIED";
+            // Keep WASAPI running when Explorer refuses the wallpaper HWND.
+            // This separates the two failure domains and lets the user verify
+            // loopback audio through the live preview before retrying desktop attach.
             SaveCurrentPreferences(wallpaperWasActive: false);
         }
         finally
