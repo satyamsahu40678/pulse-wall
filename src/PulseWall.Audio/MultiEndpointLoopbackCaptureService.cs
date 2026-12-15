@@ -11,7 +11,7 @@ namespace PulseWall.Audio;
 public sealed class MultiEndpointLoopbackCaptureService : IAsyncDisposable
 {
     private static readonly TimeSpan DeviceRefreshInterval = TimeSpan.FromSeconds(2);
-    private static readonly TimeSpan EndpointSwitchSilence = TimeSpan.FromMilliseconds(420);
+    private static readonly TimeSpan EndpointSwitchSilence = TimeSpan.FromMilliseconds(110);
     private const float AudibleThreshold = 0.001f;
 
     private readonly AudioOutputDeviceCatalog _catalog = new();
@@ -25,6 +25,7 @@ public sealed class MultiEndpointLoopbackCaptureService : IAsyncDisposable
     private string? _activeDeviceId;
     private DateTimeOffset _activeDeviceLastAudibleAt = DateTimeOffset.MinValue;
     private float _activeDeviceRms;
+    private bool _activeDeviceIsSilent = true;
     private long _packetsReceived;
     private long _lastPacketUtcTicks;
     private long _lastRmsBits;
@@ -85,6 +86,7 @@ public sealed class MultiEndpointLoopbackCaptureService : IAsyncDisposable
             _activeDeviceId = null;
             _activeDeviceLastAudibleAt = DateTimeOffset.MinValue;
             _activeDeviceRms = 0f;
+            _activeDeviceIsSilent = true;
             Interlocked.Exchange(ref _packetsReceived, 0);
             Interlocked.Exchange(ref _lastPacketUtcTicks, 0);
             Interlocked.Exchange(ref _lastRmsBits, BitConverter.DoubleToInt64Bits(0d));
@@ -109,29 +111,42 @@ public sealed class MultiEndpointLoopbackCaptureService : IAsyncDisposable
         await foreach (var routed in channel.Reader.ReadAllAsync(cancellationToken).ConfigureAwait(false))
         {
             var now = routed.Frame.CapturedAt;
-            var activeIsStale = _activeDeviceLastAudibleAt == DateTimeOffset.MinValue ||
-                                now - _activeDeviceLastAudibleAt >= EndpointSwitchSilence;
+            var isCurrentEndpoint = string.Equals(
+                _activeDeviceId, routed.DeviceId, StringComparison.OrdinalIgnoreCase);
 
-            if (_activeDeviceId is null ||
-                string.Equals(_activeDeviceId, routed.DeviceId, StringComparison.OrdinalIgnoreCase) ||
-                activeIsStale)
+            if (routed.Rms < AudibleThreshold)
             {
-                _activeDeviceId = routed.DeviceId;
-                _activeDeviceRms = routed.Rms;
-            }
-            else if (routed.Rms > Math.Max(AudibleThreshold * 2f, _activeDeviceRms * 1.8f))
-            {
-                // A clearly stronger stream can take over immediately; the threshold avoids
-                // switching back and forth when two endpoints contain similar audio.
-                _activeDeviceId = routed.DeviceId;
-                _activeDeviceRms = routed.Rms;
+                // Forward silence from the current endpoint immediately. These frames
+                // drive the visualizer's release envelope instead of leaving the last
+                // music frame frozen while WASAPI is quiet.
+                if (isCurrentEndpoint)
+                {
+                    _activeDeviceIsSilent = true;
+                    ActiveDeviceName = routed.DeviceName;
+                    Interlocked.Exchange(ref _lastRmsBits, BitConverter.DoubleToInt64Bits(0d));
+                    yield return routed.Frame;
+                }
+
+                continue;
             }
 
-            if (!string.Equals(_activeDeviceId, routed.DeviceId, StringComparison.OrdinalIgnoreCase))
+            var activeIsStale =
+                _activeDeviceLastAudibleAt == DateTimeOffset.MinValue ||
+                now - _activeDeviceLastAudibleAt >= EndpointSwitchSilence;
+
+            var shouldSwitch = _activeDeviceId is null ||
+                               isCurrentEndpoint ||
+                               _activeDeviceIsSilent ||
+                               activeIsStale ||
+                               routed.Rms > Math.Max(AudibleThreshold * 2f, _activeDeviceRms * 1.8f);
+
+            if (!shouldSwitch)
                 continue;
 
+            _activeDeviceId = routed.DeviceId;
             _activeDeviceLastAudibleAt = now;
             _activeDeviceRms = routed.Rms;
+            _activeDeviceIsSilent = false;
             ActiveDeviceName = routed.DeviceName;
             Interlocked.Exchange(ref _lastPacketUtcTicks, now.UtcTicks);
             Interlocked.Exchange(ref _lastRmsBits, BitConverter.DoubleToInt64Bits(routed.Rms));
@@ -273,14 +288,16 @@ public sealed class MultiEndpointLoopbackCaptureService : IAsyncDisposable
         {
             await foreach (var frame in entry.Capture.ReadFramesAsync(cancellationToken).ConfigureAwait(false))
             {
-                if (frame.IsSyntheticSilence)
-                    continue;
+                var rms = frame.IsSyntheticSilence || frame.IsSilentPacket
+                    ? 0f
+                    : CalculateRms(frame);
 
-                var rms = CalculateRms(frame);
-                if (rms < AudibleThreshold)
-                    continue;
+                if (rms >= AudibleThreshold)
+                    Interlocked.Increment(ref _packetsReceived);
 
-                Interlocked.Increment(ref _packetsReceived);
+                // Keep quiet and synthetic-silence frames too. The active route needs
+                // a timely silence signal to fade smoothly, and a new audible route
+                // must be able to take over without restarting the visualizer.
                 var routed = new RoutedFrame(entry.Device.Id, entry.Device.Name, frame, rms);
                 Volatile.Read(ref _frames)?.Writer.TryWrite(routed);
             }
