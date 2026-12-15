@@ -415,26 +415,9 @@ public sealed partial class MainWindow : Window
         if (monitors.Count == 0)
             throw new InvalidOperationException("Windows did not report any active displays.");
 
-        var primary = monitors.FirstOrDefault(monitor => monitor.IsPrimary) ?? monitors[0];
-        var secondary = monitors.FirstOrDefault(monitor => !monitor.IsPrimary);
-
-        return _displayMode switch
-        {
-            WallpaperDisplayMode.PcScreenOnly =>
-                new[] { new WallpaperTarget("single", primary.Bounds) },
-
-            WallpaperDisplayMode.SecondScreenOnly =>
-                new[] { new WallpaperTarget("single", (secondary ?? primary).Bounds) },
-
-            WallpaperDisplayMode.Duplicate =>
-                monitors.Select(monitor =>
-                    new WallpaperTarget(monitor.DeviceName, monitor.Bounds)).ToArray(),
-
-            WallpaperDisplayMode.Extend =>
-                new[] { new WallpaperTarget("virtual", _displayTopology.GetVirtualScreenBounds()) },
-
-            _ => new[] { new WallpaperTarget("single", primary.Bounds) }
-        };
+        _secondScreenFallback = IsSecondScreenFallback(monitors);
+        var virtualBounds = _displayTopology.GetVirtualScreenBounds();
+        return WallpaperTargetResolver.Resolve(monitors, _displayMode, virtualBounds);
     }
 
     private async Task SynchronizeWallpaperTargetsFromTimerAsync()
@@ -475,12 +458,21 @@ public sealed partial class MainWindow : Window
                 if (_wallpaperWindows.TryGetValue(target.Key, out var existing))
                 {
                     existing.SetStyle(_style);
-                    if (!existing.SetTargetBounds(target.Bounds, out var attachError))
+                    if (!existing.SetTargetBounds(
+                            target.Bounds,
+                            target.RenderBounds,
+                            target.IsExtended,
+                            out var attachError))
                         throw new InvalidOperationException(attachError);
                     continue;
                 }
 
-                var wallpaper = new WallpaperWindow(_visualizer, _style, target.Bounds);
+                var wallpaper = new WallpaperWindow(
+                    _visualizer,
+                    _style,
+                    target.Bounds,
+                    target.RenderBounds,
+                    target.IsExtended);
                 wallpaper.Activate();
                 try
                 {
@@ -520,8 +512,6 @@ public sealed partial class MainWindow : Window
     {
         _wallpaperWindow = _wallpaperWindows.Values.FirstOrDefault();
     }
-
-    private sealed record WallpaperTarget(string Key, DisplayBounds Bounds);
 
     private void StartupOptions_Click(object sender, RoutedEventArgs e)
     {
