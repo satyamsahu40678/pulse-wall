@@ -176,6 +176,57 @@ public sealed class AudioVisualizationEngineTests
     }
 
     [Fact]
+    public void NormalLoopbackPacketJitterDoesNotDropTheAudioBlend()
+    {
+        var engine = new AudioVisualizationEngine();
+        var start = DateTimeOffset.UtcNow;
+        var samples = new float[2048 * 2];
+        for (var index = 0; index < samples.Length / 2; index++)
+        {
+            var value = 0.55f * MathF.Sin(2f * MathF.PI * 440f * index / 48_000f);
+            samples[index * 2] = value;
+            samples[(index * 2) + 1] = value;
+        }
+
+        var previousBlend = 0f;
+        for (var packet = 0; packet < 5; packet++)
+        {
+            var capturedAt = start.AddMilliseconds(packet * 120);
+            engine.ProcessFrame(new AudioCaptureFrame(samples, 2, 48_000, capturedAt));
+
+            for (var tick = 1; tick <= 7; tick++)
+                engine.Tick(TimeSpan.FromMilliseconds(16), capturedAt.AddMilliseconds(tick * 16));
+
+            var currentBlend = engine.GetSnapshot().AudioBlend;
+            Assert.True(currentBlend >= previousBlend);
+            previousBlend = currentBlend;
+        }
+
+        Assert.True(previousBlend > 0.65f);
+    }
+
+    [Fact]
+    public void LowVolumePcmStillActivatesTheAudioBlend()
+    {
+        var engine = new AudioVisualizationEngine();
+        var capturedAt = DateTimeOffset.UtcNow;
+        var samples = new float[2048 * 2];
+        for (var index = 0; index < samples.Length / 2; index++)
+        {
+            var value = 0.0015f * MathF.Sin(2f * MathF.PI * 440f * index / 48_000f);
+            samples[index * 2] = value;
+            samples[(index * 2) + 1] = value;
+        }
+
+        engine.ProcessFrame(new AudioCaptureFrame(samples, 2, 48_000, capturedAt));
+        engine.Tick(TimeSpan.FromMilliseconds(16), capturedAt.AddMilliseconds(16));
+
+        var snapshot = engine.GetSnapshot();
+        Assert.False(snapshot.IsIdle);
+        Assert.True(snapshot.AudioBlend > 0.05f);
+    }
+
+    [Fact]
     public void SnapshotArraysAreIsolatedFromEngineState()
     {
         var engine = new AudioVisualizationEngine();
