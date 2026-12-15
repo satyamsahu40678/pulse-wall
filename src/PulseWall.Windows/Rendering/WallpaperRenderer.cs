@@ -391,7 +391,10 @@ internal static class WallpaperRenderer
             var orbitY = 0.31d + (index % 7) * 0.012d;
             var x = (float)(0.5d + orbitX * Math.Sin(time * (0.041d + (index % 5) * 0.0037d) + phase)) * width;
             var y = (float)(0.5d + orbitY * Math.Sin(time * (0.033d + (index % 7) * 0.0029d) + phase * 1.37d)) * height;
-            var twinkle = 0.35d + 0.65d * (0.5d + 0.5d * Math.Sin(time * 0.8d + index * 1.71d));
+            var twinkleRate = 0.19d + (index % 11) * 0.0137d;
+            var twinkle = 0.35d + 0.65d * (0.5d + 0.5d *
+                Math.Sin(time * twinkleRate + index * 1.71d +
+                         Math.Sin(time * 0.037d + index) * 0.42d));
             var alpha = (byte)(18 + twinkle * 70);
             var color = palette[index % palette.Length];
             var point = new System.Numerics.Vector2(x, y);
@@ -406,7 +409,10 @@ internal static class WallpaperRenderer
         {
             var x = (float)((index * 0.61803398875d) % 1d) * width;
             var y = (float)((index * 0.41421356237d) % 1d) * height;
-            var twinkle = 0.25d + 0.75d * (0.5d + 0.5d * Math.Sin(time * 0.45d + index * 2.17d));
+            var twinkleRate = 0.11d + (index % 19) * 0.0063d;
+            var twinkle = 0.25d + 0.75d * (0.5d + 0.5d *
+                Math.Sin(time * twinkleRate + index * 2.17d +
+                         Math.Sin(time * 0.029d + index * 0.71d) * 0.36d));
             var alpha = (byte)(14 + twinkle * 60);
             var radius = index % 17 == 0 ? 1.65f : 0.75f;
             session.FillCircle(new System.Numerics.Vector2(x, y), radius,
