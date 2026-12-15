@@ -32,8 +32,10 @@ public sealed class AudioVisualizationEngineTests
             samples[(index * 2) + 1] = value;
         }
 
-        var frame = new AudioCaptureFrame(samples, 2, sampleRate, DateTimeOffset.UtcNow.AddMilliseconds(100));
+        var capturedAt = DateTimeOffset.UtcNow;
+        var frame = new AudioCaptureFrame(samples, 2, sampleRate, capturedAt);
         engine.ProcessFrame(frame);
+        engine.Tick(TimeSpan.FromMilliseconds(100), capturedAt.AddMilliseconds(100));
 
         var snapshot = engine.GetSnapshot();
         Assert.False(snapshot.IsIdle);
@@ -51,9 +53,11 @@ public sealed class AudioVisualizationEngineTests
             samples[index] = 0.7f * MathF.Sin(2f * MathF.PI * 440f * index / 48_000f);
 
         engine.ProcessFrame(new AudioCaptureFrame(samples, 1, 48_000, now));
+        engine.Tick(TimeSpan.FromMilliseconds(100), now.AddMilliseconds(100));
         Assert.False(engine.GetSnapshot().IsIdle);
 
-        engine.Tick(TimeSpan.FromMilliseconds(16), now.AddMilliseconds(250));
+        for (var step = 1; step <= 150; step++)
+            engine.Tick(TimeSpan.FromMilliseconds(16), now.AddMilliseconds(100 + (step * 16)));
         Assert.True(engine.GetSnapshot().IsIdle);
     }
 
@@ -66,11 +70,44 @@ public sealed class AudioVisualizationEngineTests
         for (var index = 0; index < samples.Length; index++)
             samples[index] = 0.7f * MathF.Sin(2f * MathF.PI * 300f * index / 48_000f);
         engine.ProcessFrame(new AudioCaptureFrame(samples, 1, 48_000, now));
+        engine.Tick(TimeSpan.FromMilliseconds(100), now.AddMilliseconds(100));
 
         var silence = new AudioCaptureFrame(new float[1024], 2, 48_000, now.AddMilliseconds(300), isSilentPacket: true, isSyntheticSilence: true);
         engine.ProcessFrame(silence);
+        for (var step = 1; step <= 150; step++)
+            engine.Tick(TimeSpan.FromMilliseconds(16), now.AddMilliseconds(300 + (step * 16)));
 
         Assert.True(engine.GetSnapshot().IsIdle);
+    }
+
+    [Fact]
+    public void AudioAndAmbientBandsBlendWithoutAnAbruptModeSwitch()
+    {
+        var engine = new AudioVisualizationEngine();
+        var capturedAt = DateTimeOffset.UtcNow;
+        var samples = new float[4096 * 2];
+        for (var index = 0; index < samples.Length / 2; index++)
+        {
+            var value = 0.65f * MathF.Sin(2f * MathF.PI * 440f * index / 48_000f);
+            samples[index * 2] = value;
+            samples[(index * 2) + 1] = value;
+        }
+
+        engine.ProcessFrame(new AudioCaptureFrame(samples, 2, 48_000, capturedAt));
+        engine.Tick(TimeSpan.FromMilliseconds(50), capturedAt.AddMilliseconds(50));
+        var fadeIn = engine.GetSnapshot().AudioBlend;
+
+        engine.Tick(TimeSpan.FromMilliseconds(50), capturedAt.AddMilliseconds(100));
+        var strongerAudio = engine.GetSnapshot().AudioBlend;
+        Assert.InRange(fadeIn, 0f, 1f);
+        Assert.True(strongerAudio > fadeIn);
+        Assert.True(strongerAudio < 1f);
+
+        engine.Tick(TimeSpan.FromMilliseconds(300), capturedAt.AddMilliseconds(400));
+        var fadeOut = engine.GetSnapshot();
+        Assert.True(fadeOut.AudioBlend < strongerAudio);
+        Assert.True(fadeOut.AudioBlend > 0f);
+        Assert.False(fadeOut.IsIdle);
     }
 
     [Fact]

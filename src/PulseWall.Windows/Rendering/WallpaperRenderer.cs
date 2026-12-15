@@ -39,9 +39,9 @@ internal static class WallpaperRenderer
         DrawStarfield(session, width, height, time);
 
         if (style == VisualizationStyle.NeonOrbit)
-            DrawNeonOrbit(session, snapshot.Bands, width, height, time, snapshot.IsIdle);
+            DrawNeonOrbit(session, snapshot.Bands, width, height, time, snapshot.AudioBlend);
         else
-            DrawAuroraSpectrum(session, snapshot.Bands, snapshot.Waveform, width, height, time, snapshot.IsIdle);
+            DrawAuroraSpectrum(session, snapshot.Bands, snapshot.Waveform, width, height, time, snapshot.AudioBlend);
     }
 
     private static void DrawAuroraSpectrum(
@@ -51,7 +51,7 @@ internal static class WallpaperRenderer
         float width,
         float height,
         double time,
-        bool isIdle)
+        float audioBlend)
     {
         DrawAuroraAtmosphere(session, width, height, time);
         DrawAuroraRibbons(session, width, height, time);
@@ -136,7 +136,7 @@ internal static class WallpaperRenderer
                 Color.FromArgb(23, color.R, color.G, color.B));
         }
 
-        DrawWaveformLayers(session, waveform, width, height, time, isIdle);
+        DrawWaveformLayers(session, waveform, width, height, time, audioBlend);
         DrawFloatingParticles(session, width, height, time, 34, AuroraPalette);
     }
 
@@ -229,12 +229,12 @@ internal static class WallpaperRenderer
         float width,
         float height,
         double time,
-        bool isIdle)
+        float audioBlend)
     {
         var left = 38f;
         var right = width - 38f;
         var centerY = height * 0.89f;
-        var amplitude = height * (isIdle ? 0.025f : 0.075f);
+        var amplitude = height * (0.025f + (0.05f * Math.Clamp(audioBlend, 0f, 1f)));
 
         for (var layer = 0; layer < 3; layer++)
         {
@@ -272,11 +272,12 @@ internal static class WallpaperRenderer
         float width,
         float height,
         double time,
-        bool isIdle)
+        float audioBlend)
     {
         var center = new System.Numerics.Vector2(width * 0.5f, height * 0.52f);
         var radius = Math.Min(width, height) * 0.205f;
-        var pulse = 1f + 0.018f * (float)Math.Sin(time * (isIdle ? 0.35d : 1.15d));
+        var pulseFrequency = 0.35d + (0.8d * Math.Clamp(audioBlend, 0f, 1f));
+        var pulse = 1f + 0.018f * (float)Math.Sin(time * pulseFrequency);
 
         session.FillCircle(center, radius * 1.82f, Color.FromArgb(5, 42, 98, 218));
         session.FillCircle(center, radius * 1.28f, Color.FromArgb(8, 94, 61, 202));
@@ -385,12 +386,15 @@ internal static class WallpaperRenderer
         for (var index = 0; index < count; index++)
         {
             // Golden-ratio distribution keeps particles evenly spread without random flicker.
-            var xBase = (index * 0.61803398875d) % 1d;
-            var yBase = (index * 0.75487766625d) % 1d;
-            var drift = time * (0.003d + (index % 5) * 0.0008d);
-            var x = (float)((xBase + drift) % 1d) * width;
-            var y = (float)((yBase + Math.Sin(time * 0.08d + index) * 0.008d + 1d) % 1d) * height;
-            var twinkle = 0.35d + 0.65d * (0.5d + 0.5d * Math.Sin(time * 0.8d + index * 1.71d));
+            var phase = index * 2.399963229728653d;
+            var orbitX = 0.38d + (index % 5) * 0.018d;
+            var orbitY = 0.31d + (index % 7) * 0.012d;
+            var x = (float)(0.5d + orbitX * Math.Sin(time * (0.041d + (index % 5) * 0.0037d) + phase)) * width;
+            var y = (float)(0.5d + orbitY * Math.Sin(time * (0.033d + (index % 7) * 0.0029d) + phase * 1.37d)) * height;
+            var twinkleRate = 0.19d + (index % 11) * 0.0137d;
+            var twinkle = 0.35d + 0.65d * (0.5d + 0.5d *
+                Math.Sin(time * twinkleRate + index * 1.71d +
+                         Math.Sin(time * 0.037d + index) * 0.42d));
             var alpha = (byte)(18 + twinkle * 70);
             var color = palette[index % palette.Length];
             var point = new System.Numerics.Vector2(x, y);
@@ -405,7 +409,10 @@ internal static class WallpaperRenderer
         {
             var x = (float)((index * 0.61803398875d) % 1d) * width;
             var y = (float)((index * 0.41421356237d) % 1d) * height;
-            var twinkle = 0.25d + 0.75d * (0.5d + 0.5d * Math.Sin(time * 0.45d + index * 2.17d));
+            var twinkleRate = 0.11d + (index % 19) * 0.0063d;
+            var twinkle = 0.25d + 0.75d * (0.5d + 0.5d *
+                Math.Sin(time * twinkleRate + index * 2.17d +
+                         Math.Sin(time * 0.029d + index * 0.71d) * 0.36d));
             var alpha = (byte)(14 + twinkle * 60);
             var radius = index % 17 == 0 ? 1.65f : 0.75f;
             session.FillCircle(new System.Numerics.Vector2(x, y), radius,

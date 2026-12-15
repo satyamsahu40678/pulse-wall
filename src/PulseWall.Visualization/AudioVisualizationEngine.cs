@@ -5,7 +5,8 @@ namespace PulseWall.Visualization;
 
 /// <summary>
 /// Joins captured PCM packets to the DSP core and exposes stable snapshots for a renderer.
-/// All mutable DSP state is protected by one short critical section; drawing never holds it.
+/// Audio and ambient targets are always blended; entering or leaving audio never switches a
+/// whole frame abruptly from one animation to the other.
 /// </summary>
 public sealed class AudioVisualizationEngine
 {
@@ -13,6 +14,8 @@ public sealed class AudioVisualizationEngine
     private const int BandCount = 64;
     private const int WaveformPointCount = 256;
     private static readonly TimeSpan IdleAfter = TimeSpan.FromMilliseconds(180);
+    private const double AudioAttackSeconds = 0.16d;
+    private const double AudioReleaseSeconds = 0.95d;
 
     private readonly object _sync = new();
     private readonly SpectrumAnalyzer _analyzer = new(new SpectrumAnalyzerOptions
@@ -26,16 +29,23 @@ public sealed class AudioVisualizationEngine
     private readonly IdleSpectrumGenerator _idleGenerator = new(BandCount);
     private readonly float[] _sampleRing = new float[FftSize];
     private readonly float[] _analysisWindow = new float[FftSize];
+    private readonly float[] _audioBands = new float[BandCount];
+    private readonly float[] _idleBands = new float[BandCount];
+    private readonly float[] _bands = new float[BandCount];
+    private readonly float[] _audioWaveform = new float[WaveformPointCount];
+    private readonly float[] _idleWaveform = new float[WaveformPointCount];
     private readonly float[] _waveform = new float[WaveformPointCount];
 
-    private float[] _bands = new float[BandCount];
     private int _writeIndex;
     private int _samplesWritten;
+    private float _audioRms;
+    private float _audioPeak;
     private float _rms;
     private float _peak;
-    private bool _isIdle = true;
-    private double _idlePhase;
+    private float _audioBlend;
+    private double _idleTime;
     private DateTimeOffset _lastAudibleAt = DateTimeOffset.MinValue;
+    private DateTimeOffset _lastPcmFrameAt = DateTimeOffset.MinValue;
     private DateTimeOffset _updatedAt = DateTimeOffset.UtcNow;
 
     public void ProcessFrame(AudioCaptureFrame frame)
@@ -67,30 +77,24 @@ public sealed class AudioVisualizationEngine
                 blockPeak = Math.Max(blockPeak, Math.Abs(mono));
             }
 
-            _rms = frameCount == 0 ? 0f : (float)Math.Sqrt(blockSquares / frameCount);
-            _peak = blockPeak;
+            _audioRms = frameCount == 0 ? 0f : (float)Math.Sqrt(blockSquares / frameCount);
+            _audioPeak = blockPeak;
 
             CopyRingToAnalysisWindow();
             var analysis = _analyzer.Analyze(_analysisWindow, 1, frame.SampleRate);
-            var elapsed = GetElapsedSinceLastUpdate(frame.CapturedAt);
-            _updatedAt = frame.CapturedAt;
+            var elapsed = GetElapsedSinceLastAudioFrame(frame, frameCount);
+            _lastPcmFrameAt = frame.CapturedAt;
 
             if (!frame.IsSyntheticSilence && !analysis.IsSilent)
             {
                 _lastAudibleAt = frame.CapturedAt;
-                _bands = _smoother.Process(analysis.Bands.Span, elapsed).ToArray();
-                _isIdle = false;
-                CopyWaveformFromRing();
-            }
-            else
-            {
-                _isIdle = true;
-                AdvanceIdle(TimeSpan.FromMilliseconds(40));
+                _smoother.Process(analysis.Bands.Span, elapsed).Span.CopyTo(_audioBands);
+                CopyWaveformFromRing(_audioWaveform);
             }
         }
     }
 
-    /// <summary>Advances the wallpaper animation and enters idle mode after audio becomes quiet.</summary>
+    /// <summary>Advances the continuous ambient motion and eases between idle and live audio.</summary>
     public void Tick(TimeSpan elapsed, DateTimeOffset now)
     {
         if (elapsed < TimeSpan.Zero)
@@ -98,14 +102,26 @@ public sealed class AudioVisualizationEngine
 
         lock (_sync)
         {
-            if (_lastAudibleAt == DateTimeOffset.MinValue || now - _lastAudibleAt >= IdleAfter)
-            {
-                _isIdle = true;
-                AdvanceIdle(elapsed);
-                _rms = 0f;
-                _peak = 0f;
-            }
+            var seconds = Math.Clamp(elapsed.TotalSeconds, 0d, 0.1d);
+            var hasRecentAudio = _lastAudibleAt != DateTimeOffset.MinValue &&
+                                 now - _lastAudibleAt < IdleAfter;
+            var targetBlend = hasRecentAudio ? 1f : 0f;
+            var responseSeconds = targetBlend > _audioBlend
+                ? AudioAttackSeconds
+                : AudioReleaseSeconds;
+            var blend = 1d - Math.Exp(-seconds / responseSeconds);
+            _audioBlend += (targetBlend - _audioBlend) * (float)blend;
+            _audioBlend = Math.Clamp(_audioBlend, 0f, 1f);
 
+            AdvanceAmbientTargets(elapsed);
+            for (var index = 0; index < BandCount; index++)
+                _bands[index] = Lerp(_idleBands[index], _audioBands[index], _audioBlend);
+
+            for (var index = 0; index < WaveformPointCount; index++)
+                _waveform[index] = Lerp(_idleWaveform[index], _audioWaveform[index], _audioBlend);
+
+            _rms = _audioRms * _audioBlend;
+            _peak = _audioPeak * _audioBlend;
             _updatedAt = now;
         }
     }
@@ -119,14 +135,20 @@ public sealed class AudioVisualizationEngine
                 (float[])_waveform.Clone(),
                 _rms,
                 _peak,
-                _isIdle,
+                _audioBlend < 0.10f,
+                _audioBlend,
                 _updatedAt);
         }
     }
 
-    private TimeSpan GetElapsedSinceLastUpdate(DateTimeOffset now)
+    private TimeSpan GetElapsedSinceLastAudioFrame(AudioCaptureFrame frame, int frameCount)
     {
-        var elapsed = now - _updatedAt;
+        // Use the PCM stream cadence, not the 60 Hz render timer. The renderer must
+        // not consume the time interval that belongs to the next WASAPI packet.
+        var elapsed = _lastPcmFrameAt == DateTimeOffset.MinValue
+            ? TimeSpan.FromSeconds(frameCount / (double)frame.SampleRate)
+            : frame.CapturedAt - _lastPcmFrameAt;
+
         if (elapsed < TimeSpan.Zero) return TimeSpan.Zero;
         return elapsed > TimeSpan.FromMilliseconds(100) ? TimeSpan.FromMilliseconds(100) : elapsed;
     }
@@ -139,29 +161,33 @@ public sealed class AudioVisualizationEngine
             _analysisWindow[FftSize - _samplesWritten + index] = _sampleRing[(oldest + index) % FftSize];
     }
 
-    private void CopyWaveformFromRing()
+    private void CopyWaveformFromRing(float[] destination)
     {
         var oldest = (_writeIndex - _samplesWritten + FftSize) % FftSize;
         for (var point = 0; point < WaveformPointCount; point++)
         {
             var sourceOffset = (int)((point / (double)(WaveformPointCount - 1)) * Math.Max(0, _samplesWritten - 1));
             var sample = _sampleRing[(oldest + sourceOffset) % FftSize];
-            _waveform[point] = Math.Clamp(sample, -1f, 1f);
+            destination[point] = Math.Clamp(sample, -1f, 1f);
         }
     }
 
-    private void AdvanceIdle(TimeSpan elapsed)
+    private void AdvanceAmbientTargets(TimeSpan elapsed)
     {
         var seconds = Math.Clamp(elapsed.TotalSeconds, 0d, 0.1d);
-        _idlePhase = (_idlePhase + seconds * 1.2d) % (Math.PI * 2d);
-        _bands = _idleGenerator.Generate(TimeSpan.FromSeconds(seconds)).ToArray();
+        _idleTime += seconds;
+        _idleGenerator.Generate(TimeSpan.FromSeconds(seconds)).Span.CopyTo(_idleBands);
 
         for (var point = 0; point < WaveformPointCount; point++)
         {
             var position = point / (double)(WaveformPointCount - 1);
             var envelope = 0.25d + 0.75d * Math.Sin(position * Math.PI);
-            var wave = Math.Sin((_idlePhase * 1.15d) + (position * Math.PI * 4d));
-            _waveform[point] = (float)(wave * envelope * 0.18d);
+            var phase = (_idleTime * 0.83d) + (position * Math.PI * 4d)
+                        + Math.Sin(_idleTime * 0.113d + position * 3.1d) * 0.55d;
+            _idleWaveform[point] = (float)(Math.Sin(phase) * envelope * 0.18d);
         }
     }
+
+    private static float Lerp(float from, float to, float amount) =>
+        from + ((to - from) * amount);
 }
