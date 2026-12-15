@@ -57,7 +57,7 @@ public sealed partial class MainWindow : Window
         _isInitializing = false;
 
         _renderTimer = DispatcherQueue.CreateTimer();
-        _renderTimer.Interval = TimeSpan.FromMilliseconds(25);
+        _renderTimer.Interval = TimeSpan.FromTicks(TimeSpan.TicksPerSecond / 60);
         _renderTimer.IsRepeating = true;
         _renderTimer.Tick += RenderTimer_Tick;
         _renderTimer.Start();
