@@ -2,7 +2,7 @@
 
 **A live Windows wallpaper that reacts to the sound playing on your PC.**
 
-Open PulseWall, choose one of two visualizers, choose the Windows output device, and click **Apply as wallpaper**. It renders behind desktop icons and reacts to the selected output mix. When audio stops, an ambient animation continues.
+Open PulseWall, choose one of two visualizers, choose a Windows projection layout, and click **Apply as wallpaper**. PulseWall automatically monitors active playback outputs and follows the endpoint that is actually carrying sound, so you do not need to select headphones or speakers manually. It renders behind desktop icons and blends smoothly between live audio and ambient motion.
 
 ## The two wallpaper designs
 
@@ -14,14 +14,16 @@ Both share the same local audio engine. Spotify, browsers, VLC, games, and other
 ## Current implementation
 
 - WASAPI loopback capture using NAudio 3.3.0.
-- Multimedia-role default output selection with explicit endpoint selection.
+- Automatic loopback monitoring across all active Windows render endpoints, with audible-stream routing and periodic device discovery.
 - Validation of the actual WASAPI format and channel count.
 - 64 logarithmic FFT bands, attack/release smoothing, waveform sampling, and ambient idle animation.
 - Audio diagnostics: real packet count, sample rate, last-packet age, and RMS.
 - WinUI 3 control app with a Win2D preview.
 - Explorer WorkerW hosting for classic and raised Windows desktop hierarchies.
+- Windows display projection via the built-in DisplaySwitch utility.
 - Virtual desktop sizing across connected monitors.
-- Persistent settings for visualizer, audio endpoint, and startup preferences.
+- Windows projection modes: PC screen only, Second screen only, Duplicate, and Extend.
+- Persistent settings for visualizer, projection mode, and startup preferences.
 - Optional launch-at-sign-in and restore-last-wallpaper behaviour.
 - Self-contained win-x64 single-file EXE publishing and a `make package` target.
 
@@ -53,10 +55,10 @@ Output: `artifacts/PulseWall-win-x64.zip`.
 
 1. Run `PulseWall.exe`.
 2. Choose **Aurora Spectrum** or **Neon Orbit**.
-3. Select the output device Windows is actually using.
-4. Click **Apply as wallpaper**.
-5. Play music or a video.
-6. Check the diagnostics: real-packet count and RMS should rise while sound plays.
+3. Choose **PC screen only**, **Second screen only**, **Duplicate displays**, or **Extend displays**.
+4. Click **Apply as wallpaper**. PulseWall applies the selected Windows projection layout before attaching the wallpaper.
+5. Play music or a video on any active Windows output.
+6. Check the diagnostics: packet count and RMS should rise, and the detected output name should follow the audible device.
 7. Click **Remove wallpaper** to restore the normal desktop.
 
 ## Troubleshooting audio
