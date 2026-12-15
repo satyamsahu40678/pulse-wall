@@ -44,9 +44,11 @@ public sealed class MultiEndpointLoopbackCaptureService : IAsyncDisposable
             ? AudioCaptureState.Disposed
             : ActiveEndpointCount > 0
                 ? AudioCaptureState.Capturing
-                : _runCancellation is not null
-                    ? AudioCaptureState.Starting
-                    : AudioCaptureState.Stopped;
+                : _runCancellation is not null && LastError is not null
+                    ? AudioCaptureState.Faulted
+                    : _runCancellation is not null
+                        ? AudioCaptureState.Starting
+                        : AudioCaptureState.Stopped;
 
     public int ActiveEndpointCount => Volatile.Read(ref _activeEndpointCount);
     public long PacketsReceived => Interlocked.Read(ref _packetsReceived);
@@ -333,10 +335,11 @@ public sealed class MultiEndpointLoopbackCaptureService : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        if (Interlocked.Exchange(ref _isDisposed, 1) != 0)
+        if (Volatile.Read(ref _isDisposed) != 0)
             return;
 
         await StopAsync().ConfigureAwait(false);
+        Interlocked.Exchange(ref _isDisposed, 1);
     }
 
     private sealed class EndpointCapture(
