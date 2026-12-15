@@ -63,7 +63,7 @@ Output: `artifacts/PulseWall-win-x64.zip`.
 
 ## Troubleshooting audio
 
-PulseWall opens loopback capture on all active Windows playback endpoints and routes the audible stream to one continuous visualizer. When the active stream goes quiet, captured silence frames start the audio-to-ambient fade immediately; when playback moves to another endpoint, the visualizer does not restart. It does not identify individual apps or store audio. If the diagnostic says **0 audio packets** while music is playing, check Windows Settings → System → Sound and Volume mixer to confirm that the app is routed to an active output.
+PulseWall opens loopback capture on active Windows playback endpoints and routes audible packets into one continuous visualizer. It ignores idle buffers from inactive devices and emits one silence marker after the selected audible stream has been quiet for about 180 ms, starting a smooth audio-to-ambient fade without flooding the renderer. When playback moves to another endpoint, the same visualizer state is retained. It does not identify individual apps or store audio. If the diagnostic says **0 audio packets** while music is playing, check Windows Settings → System → Sound and Volume mixer to confirm that the app is routed to an active output.
 - From a Windows developer checkout, run:
 
 ```powershell
