@@ -31,6 +31,7 @@ public sealed class AudioVisualizationEngine
     private readonly float[] _sampleRing = new float[FftSize];
     private readonly float[] _analysisWindow = new float[FftSize];
     private readonly float[] _audioBands = new float[BandCount];
+    private readonly float[] _silenceBands = new float[BandCount];
     private readonly float[] _idleBands = new float[BandCount];
     private readonly float[] _bands = new float[BandCount];
     private readonly float[] _audioWaveform = new float[WaveformPointCount];
@@ -94,9 +95,10 @@ public sealed class AudioVisualizationEngine
 
             // Continue easing spectrum bands toward zero during silence so the last
             // music frame cannot remain frozen underneath the crossfade.
-            _smoother.Process(
-                analysis.IsSilent ? new float[BandCount] : analysis.Bands.ToArray(),
-                elapsed).Span.CopyTo(_audioBands);
+            if (analysis.IsSilent)
+                _smoother.Process(_silenceBands, elapsed).Span.CopyTo(_audioBands);
+            else
+                _smoother.Process(analysis.Bands.Span, elapsed).Span.CopyTo(_audioBands);
             CopyWaveformFromRing(_audioWaveform);
         }
     }
