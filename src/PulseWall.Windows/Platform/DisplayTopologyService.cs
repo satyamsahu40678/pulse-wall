@@ -76,6 +76,18 @@ public sealed class DisplayTopologyService
         if (width <= 0 || height <= 0)
             throw new InvalidOperationException("Windows returned an invalid virtual-screen size.");
 
+        // Prefer the union of monitor rectangles. It remains correct when
+        // monitors are arranged left/above the primary display or use mixed DPI.
+        var monitors = GetActiveMonitors();
+        if (monitors.Count > 0)
+        {
+            var left = monitors.Min(monitor => monitor.Bounds.X);
+            var top = monitors.Min(monitor => monitor.Bounds.Y);
+            var right = monitors.Max(monitor => monitor.Bounds.Right);
+            var bottom = monitors.Max(monitor => monitor.Bounds.Bottom);
+            return DisplayBounds.FromEdges(left, top, right, bottom);
+        }
+
         return new DisplayBounds(x, y, width, height);
     }
 
