@@ -87,7 +87,7 @@ public sealed class AudioVisualizationEngine
             if (!frame.IsSyntheticSilence && !analysis.IsSilent)
             {
                 _lastAudibleAt = frame.CapturedAt;
-                _smoother.Process(analysis.Bands.Span, elapsed).CopyTo(_audioBands);
+                _smoother.Process(analysis.Bands.Span, elapsed).Span.CopyTo(_audioBands);
                 CopyWaveformFromRing(_audioWaveform);
             }
         }
@@ -170,7 +170,7 @@ public sealed class AudioVisualizationEngine
     {
         var seconds = Math.Clamp(elapsed.TotalSeconds, 0d, 0.1d);
         _idleTime += seconds;
-        _idleGenerator.Generate(elapsed).CopyTo(_idleBands);
+        _idleGenerator.Generate(elapsed).Span.CopyTo(_idleBands);
 
         for (var point = 0; point < WaveformPointCount; point++)
         {
