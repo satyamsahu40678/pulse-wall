@@ -75,7 +75,7 @@ public sealed class AudioVisualizationEngineTests
         var silence = new AudioCaptureFrame(new float[1024], 2, 48_000, now.AddMilliseconds(300), isSilentPacket: true, isSyntheticSilence: true);
         engine.ProcessFrame(silence);
         for (var step = 1; step <= 150; step++)
-            engine.Tick(TimeSpan.FromMilliseconds(16), now.AddMilliseconds(100 + (step * 16)));
+            engine.Tick(TimeSpan.FromMilliseconds(16), now.AddMilliseconds(300 + (step * 16)));
 
         Assert.True(engine.GetSnapshot().IsIdle);
     }
