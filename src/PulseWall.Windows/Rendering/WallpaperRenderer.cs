@@ -56,12 +56,13 @@ internal static class WallpaperRenderer
         DrawAuroraAtmosphere(session, width, height, time);
         DrawAuroraRibbons(session, width, height, time);
 
-        const int barCount = 128;
-        const float sidePadding = 42f;
-        var baseline = height * 0.77f;
+        const int barCount = 192;
+        const float sidePadding = 10f;
+        var baseline = height * 0.82f;
         var availableWidth = Math.Max(1f, width - sidePadding * 2f);
-        var availableHeight = height * 0.55f;
-        var gap = Math.Clamp(availableWidth / barCount * 0.28f, 1.5f, 7f);
+        var availableHeight = height * 0.70f;
+        var gap = Math.Clamp(availableWidth / barCount * 0.23f, 1f, 4.5f);
+        var previousSpectrumPeak = System.Numerics.Vector2.Zero;
         var barWidth = Math.Max(1.2f, (availableWidth - gap * (barCount - 1)) / barCount);
 
         // A soft horizon makes the equalizer feel anchored in the wallpaper.
@@ -75,19 +76,17 @@ internal static class WallpaperRenderer
 
         for (var index = 0; index < barCount; index++)
         {
-            var mirroredIndex = index < barCount / 2
-                ? index
-                : barCount - 1 - index;
             var bandIndex = Math.Clamp(
-                (int)Math.Round(mirroredIndex * (bands.Length - 1d) / (barCount / 2d - 1d)),
+                (int)Math.Round(index * (bands.Length - 1d) / (barCount - 1d)),
                 0,
                 bands.Length - 1);
             var level = Math.Clamp(bands[bandIndex], 0f, 1f);
             var shaped = MathF.Pow(level, 0.78f);
-            var barHeight = Math.Max(3f, 7f + shaped * availableHeight);
+            var barHeight = Math.Max(2f, 5f + shaped * availableHeight);
             var x = sidePadding + index * (barWidth + gap);
             var y = baseline - barHeight;
             var color = ColorAt(AuroraPalette, index / (float)(barCount - 1), 232);
+            var spectrumPeak = new System.Numerics.Vector2(x + barWidth * 0.5f, y - 2.5f);
 
             // Long translucent rails remain visible in idle mode.
             session.FillRoundedRectangle(
@@ -124,6 +123,18 @@ internal static class WallpaperRenderer
                 barWidth * 0.5f,
                 barWidth * 0.5f,
                 Color.FromArgb(225, 222, 250, 255));
+
+            // A continuous spectral trace rides just above the glowing bar caps.
+            // The broad pass creates a soft neon halo; the thin pass keeps the curve crisp.
+            if (index > 0)
+            {
+                var traceColor = ColorAt(AuroraPalette, index / (float)(barCount - 1), 190);
+                session.DrawLine(previousSpectrumPeak, spectrumPeak,
+                    Color.FromArgb(38, traceColor.R, traceColor.G, traceColor.B), 13f);
+                session.DrawLine(previousSpectrumPeak, spectrumPeak,
+                    Color.FromArgb(190, traceColor.R, traceColor.G, traceColor.B), 1.6f);
+            }
+            previousSpectrumPeak = spectrumPeak;
 
             // Short floor reflections add depth without making the desktop busy.
             session.FillRoundedRectangle(
