@@ -13,7 +13,7 @@ public sealed class AudioVisualizationEngine
     private const int FftSize = 2048;
     private const int BandCount = 64;
     private const int WaveformPointCount = 256;
-    private static readonly TimeSpan AudioFrameFreshness = TimeSpan.FromMilliseconds(100);
+    private static readonly TimeSpan AudioFrameFreshness = TimeSpan.FromMilliseconds(85);
     private const float AudioSignalThreshold = 0.0015f;
     private const double AudioAttackSeconds = 0.085d;
     private const double AudioReleaseSeconds = 0.58d;
@@ -48,6 +48,7 @@ public sealed class AudioVisualizationEngine
     private double _idleTime;
     private bool _hasAudioSignal;
     private DateTimeOffset _lastPcmFrameAt = DateTimeOffset.MinValue;
+    private DateTimeOffset _lastRealPcmFrameAt = DateTimeOffset.MinValue;
     private DateTimeOffset _updatedAt = DateTimeOffset.UtcNow;
 
     public void ProcessFrame(AudioCaptureFrame frame)
@@ -93,11 +94,14 @@ public sealed class AudioVisualizationEngine
             var elapsed = GetElapsedSinceLastAudioFrame(packetAt, frameCount, frame.SampleRate);
             _lastPcmFrameAt = packetAt;
 
-            // A quiet packet is a real state change, not missing data. Start the
-            // release transition on that packet instead of waiting through an idle hold.
-            _hasAudioSignal = !frame.IsSyntheticSilence &&
-                              !frame.IsSilentPacket &&
-                              _audioRms >= AudioSignalThreshold;
+            // Only actual WASAPI packets update playback freshness. Synthetic silence
+            // advances spectrum decay, but must not keep an ended audio stream "fresh".
+            if (!frame.IsSyntheticSilence)
+            {
+                _lastRealPcmFrameAt = packetAt;
+                // A real silent packet is an immediate, explicit stop signal.
+                _hasAudioSignal = !frame.IsSilentPacket && _audioRms >= AudioSignalThreshold;
+            }
 
             // Continue easing spectrum bands toward zero during silence so the last
             // music frame cannot remain frozen underneath the crossfade.
@@ -118,8 +122,8 @@ public sealed class AudioVisualizationEngine
         lock (_sync)
         {
             var seconds = Math.Clamp(elapsed.TotalSeconds, 0d, 0.1d);
-            var pcmIsFresh = _lastPcmFrameAt != DateTimeOffset.MinValue &&
-                             now - _lastPcmFrameAt <= AudioFrameFreshness;
+            var pcmIsFresh = _lastRealPcmFrameAt != DateTimeOffset.MinValue &&
+                             now - _lastRealPcmFrameAt <= AudioFrameFreshness;
             var targetBlend = _hasAudioSignal && pcmIsFresh ? 1f : 0f;
             var responseSeconds = targetBlend > _audioBlend
                 ? AudioAttackSeconds
