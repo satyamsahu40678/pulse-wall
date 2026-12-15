@@ -11,7 +11,7 @@ namespace PulseWall.Audio;
 public sealed class MultiEndpointLoopbackCaptureService : IAsyncDisposable
 {
     private static readonly TimeSpan DeviceRefreshInterval = TimeSpan.FromMilliseconds(750);
-    private static readonly TimeSpan EndpointSwitchSilence = TimeSpan.FromMilliseconds(75);
+    private static readonly TimeSpan EndpointSwitchSilence = TimeSpan.FromMilliseconds(90);
     private const float AudibleThreshold = 0.001f;
 
     private readonly AudioOutputDeviceCatalog _catalog = new();
