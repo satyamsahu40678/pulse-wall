@@ -96,7 +96,7 @@ internal sealed class DesktopWallpaperHost : IDisposable
                 throw new InvalidOperationException("Windows did not report any active displays.");
 
             var targetBounds = _targetBounds ?? _displayTopology.GetVirtualScreenBounds();
-            var desktop = FindDesktopTargets();
+            var desktop = FindDesktopTargets(targetBounds);
             if (desktop.Parent == IntPtr.Zero || desktop.ShellView == IntPtr.Zero)
             {
                 error = "Explorer's desktop icon view could not be found. Restart Windows Explorer and retry Apply.";
@@ -234,7 +234,7 @@ internal sealed class DesktopWallpaperHost : IDisposable
         error = string.Empty;
     }
 
-    private static DesktopTargets FindDesktopTargets()
+    private static DesktopTargets FindDesktopTargets(DisplayBounds targetBounds)
     {
         var programManager = FindWindow("Progman", null);
         if (programManager == IntPtr.Zero)
@@ -269,7 +269,7 @@ internal sealed class DesktopWallpaperHost : IDisposable
             return new DesktopTargets(programManager, shellView, backgroundWorker, DesktopHostMode.RaisedProgman);
         }
 
-        var legacyWorker = FindLegacyWorkerAfterIconView(shellViewParent);
+        var legacyWorker = FindLegacyWorkerForBounds(targetBounds, shellViewParent);
         if (legacyWorker == IntPtr.Zero)
             return default;
 
@@ -294,6 +294,53 @@ internal sealed class DesktopWallpaperHost : IDisposable
 
         shellViewParent = parentResult;
         return result;
+    }
+
+    private static IntPtr FindLegacyWorkerForBounds(DisplayBounds targetBounds, IntPtr shellViewParent)
+    {
+        // Multi-monitor Explorer layouts can expose a different WorkerW surface
+        // for each display. The old implementation always chose the first one,
+        // which could leave a duplicate/extended wallpaper clipped to one screen.
+        var candidates = new List<(IntPtr Handle, long Overlap, long Area)>();
+
+        EnumWindows((window, _) =>
+        {
+            var className = new System.Text.StringBuilder(64);
+            if (GetClassName(window, className, className.Capacity) == 0 ||
+                !string.Equals(className.ToString(), "WorkerW", StringComparison.Ordinal))
+                return true;
+
+            // Do not parent to a WorkerW that owns the desktop icon view itself.
+            if (FindWindowEx(window, IntPtr.Zero, "SHELLDLL_DefView", null) != IntPtr.Zero)
+                return true;
+
+            if (!GetWindowRect(window, out var rectangle))
+                return true;
+
+            var left = Math.Max(targetBounds.X, rectangle.Left);
+            var top = Math.Max(targetBounds.Y, rectangle.Top);
+            var right = Math.Min(targetBounds.Right, rectangle.Right);
+            var bottom = Math.Min(targetBounds.Bottom, rectangle.Bottom);
+            var overlapWidth = Math.Max(0, right - left);
+            var overlapHeight = Math.Max(0, bottom - top);
+            var overlap = (long)overlapWidth * overlapHeight;
+            if (overlap <= 0)
+                return true;
+
+            var area = (long)Math.Max(0, rectangle.Right - rectangle.Left) *
+                       Math.Max(0, rectangle.Bottom - rectangle.Top);
+            candidates.Add((window, overlap, area));
+            return true;
+        }, IntPtr.Zero);
+
+        var bestMatch = candidates
+            .OrderByDescending(candidate => candidate.Overlap)
+            .ThenByDescending(candidate => candidate.Area)
+            .FirstOrDefault();
+
+        return bestMatch.Handle != IntPtr.Zero
+            ? bestMatch.Handle
+            : FindLegacyWorkerAfterIconView(shellViewParent);
     }
 
     private static IntPtr FindLegacyWorkerAfterIconView(IntPtr shellViewParent)
@@ -342,6 +389,15 @@ internal sealed class DesktopWallpaperHost : IDisposable
         DesktopHostMode Mode);
 
     [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     private struct NativePoint
     {
         public int X;
@@ -358,6 +414,12 @@ internal sealed class DesktopWallpaperHost : IDisposable
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr parameter);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern int GetClassName(IntPtr window, System.Text.StringBuilder className, int maxCount);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool GetWindowRect(IntPtr window, out NativeRect rectangle);
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern IntPtr SendMessageTimeout(
