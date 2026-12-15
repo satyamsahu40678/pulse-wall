@@ -162,8 +162,8 @@
                                       SelectionChanged="DisplayModeComboBox_SelectionChanged">
                                 <ComboBoxItem Content="PC screen only"/>
                                 <ComboBoxItem Content="Second screen only"/>
-                                <ComboBoxItem Content="Duplicate displays"/>
-                                <ComboBoxItem Content="Extend displays"/>
+                                <ComboBoxItem Content="Duplicate on each screen"/>
+                                <ComboBoxItem Content="Extend across screens"/>
                             </ComboBox>
                             <TextBlock Text="Controls where PulseWall draws the wallpaper only. Windows display arrangement and monitor settings are never changed."
                                        Foreground="#788CA3" FontSize="10" TextWrapping="Wrap"/>
