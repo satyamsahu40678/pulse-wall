@@ -27,6 +27,8 @@ public sealed class MultiEndpointLoopbackCaptureService : IAsyncDisposable
     private DateTimeOffset _activeDeviceLastAudibleAt = DateTimeOffset.MinValue;
     private float _activeDeviceRms;
     private bool _activeDeviceIsSilent = true;
+    private int _activeDeviceSampleRate;
+    private int _activeDeviceChannels;
     private long _packetsReceived;
     private long _lastPacketUtcTicks;
     private long _lastRmsBits;
@@ -88,6 +90,8 @@ public sealed class MultiEndpointLoopbackCaptureService : IAsyncDisposable
             _activeDeviceLastAudibleAt = DateTimeOffset.MinValue;
             _activeDeviceRms = 0f;
             _activeDeviceIsSilent = true;
+            _activeDeviceSampleRate = _options.SampleRate;
+            _activeDeviceChannels = _options.Channels;
             Interlocked.Exchange(ref _packetsReceived, 0);
             Interlocked.Exchange(ref _lastPacketUtcTicks, 0);
             Interlocked.Exchange(ref _lastRmsBits, BitConverter.DoubleToInt64Bits(0d));
@@ -194,7 +198,7 @@ public sealed class MultiEndpointLoopbackCaptureService : IAsyncDisposable
         // A new audible endpoint can then take over without restarting the DSP engine.
         _activeDeviceIsSilent = true;
         Interlocked.Exchange(ref _lastRmsBits, BitConverter.DoubleToInt64Bits(0d));
-        frame = AudioCaptureFrame.CreateSilence(_options.SampleRate, _options.Channels, now);
+        frame = AudioCaptureFrame.CreateSilence(_activeDeviceSampleRate, _activeDeviceChannels, now);
         return true;
     }
     public async Task StopAsync(CancellationToken cancellationToken = default)
@@ -297,7 +301,15 @@ public sealed class MultiEndpointLoopbackCaptureService : IAsyncDisposable
                 continue;
 
             cancellationToken.ThrowIfCancellationRequested();
-            var capture = new WasapiLoopbackCaptureService(_options with { DeviceId = device.Id });
+            // MultiEndpoint owns the route-level silence timer. Keep each WASAPI
+            // recorder's own synthetic-silence timer dormant to avoid needless
+            // per-device allocations while idle.
+            var capture = new WasapiLoopbackCaptureService(_options with
+            {
+                DeviceId = device.Id,
+                SilenceTimeoutMilliseconds = 2_000,
+                SilenceFrameIntervalMilliseconds = 250
+            });
             try
             {
                 await capture.StartAsync(cancellationToken).ConfigureAwait(false);
