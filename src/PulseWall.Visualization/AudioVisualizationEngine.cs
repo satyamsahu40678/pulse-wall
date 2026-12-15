@@ -13,9 +13,10 @@ public sealed class AudioVisualizationEngine
     private const int FftSize = 2048;
     private const int BandCount = 64;
     private const int WaveformPointCount = 256;
-    private static readonly TimeSpan IdleAfter = TimeSpan.FromMilliseconds(180);
-    private const double AudioAttackSeconds = 0.16d;
-    private const double AudioReleaseSeconds = 0.95d;
+    private static readonly TimeSpan AudioFrameFreshness = TimeSpan.FromMilliseconds(75);
+    private const float AudioSignalThreshold = 0.0015f;
+    private const double AudioAttackSeconds = 0.085d;
+    private const double AudioReleaseSeconds = 0.58d;
 
     private readonly object _sync = new();
     private readonly SpectrumAnalyzer _analyzer = new(new SpectrumAnalyzerOptions
@@ -44,7 +45,7 @@ public sealed class AudioVisualizationEngine
     private float _peak;
     private float _audioBlend;
     private double _idleTime;
-    private DateTimeOffset _lastAudibleAt = DateTimeOffset.MinValue;
+    private bool _hasAudioSignal;
     private DateTimeOffset _lastPcmFrameAt = DateTimeOffset.MinValue;
     private DateTimeOffset _updatedAt = DateTimeOffset.UtcNow;
 
@@ -85,12 +86,18 @@ public sealed class AudioVisualizationEngine
             var elapsed = GetElapsedSinceLastAudioFrame(frame, frameCount);
             _lastPcmFrameAt = frame.CapturedAt;
 
-            if (!frame.IsSyntheticSilence && !analysis.IsSilent)
-            {
-                _lastAudibleAt = frame.CapturedAt;
-                _smoother.Process(analysis.Bands.Span, elapsed).Span.CopyTo(_audioBands);
-                CopyWaveformFromRing(_audioWaveform);
-            }
+            // A quiet packet is a real state change, not missing data. Start the
+            // release transition on that packet instead of waiting through an idle hold.
+            _hasAudioSignal = !frame.IsSyntheticSilence &&
+                              !frame.IsSilentPacket &&
+                              _audioRms >= AudioSignalThreshold;
+
+            // Continue easing spectrum bands toward zero during silence so the last
+            // music frame cannot remain frozen underneath the crossfade.
+            _smoother.Process(
+                analysis.IsSilent ? new float[BandCount] : analysis.Bands.ToArray(),
+                elapsed).Span.CopyTo(_audioBands);
+            CopyWaveformFromRing(_audioWaveform);
         }
     }
 
@@ -103,9 +110,9 @@ public sealed class AudioVisualizationEngine
         lock (_sync)
         {
             var seconds = Math.Clamp(elapsed.TotalSeconds, 0d, 0.1d);
-            var hasRecentAudio = _lastAudibleAt != DateTimeOffset.MinValue &&
-                                 now - _lastAudibleAt < IdleAfter;
-            var targetBlend = hasRecentAudio ? 1f : 0f;
+            var pcmIsFresh = _lastPcmFrameAt != DateTimeOffset.MinValue &&
+                             now - _lastPcmFrameAt <= AudioFrameFreshness;
+            var targetBlend = _hasAudioSignal && pcmIsFresh ? 1f : 0f;
             var responseSeconds = targetBlend > _audioBlend
                 ? AudioAttackSeconds
                 : AudioReleaseSeconds;
