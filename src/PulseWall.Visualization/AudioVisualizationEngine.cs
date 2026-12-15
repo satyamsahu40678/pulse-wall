@@ -13,9 +13,10 @@ public sealed class AudioVisualizationEngine
     private const int FftSize = 2048;
     private const int BandCount = 64;
     private const int WaveformPointCount = 256;
-    private static readonly TimeSpan IdleAfter = TimeSpan.FromMilliseconds(180);
-    private const double AudioAttackSeconds = 0.16d;
-    private const double AudioReleaseSeconds = 0.95d;
+    private static readonly TimeSpan AudioFrameFreshness = TimeSpan.FromMilliseconds(240);
+    private const float AudioSignalThreshold = 0.0005f;
+    private const double AudioAttackSeconds = 0.10d;
+    private const double AudioReleaseSeconds = 0.58d;
 
     private readonly object _sync = new();
     private readonly SpectrumAnalyzer _analyzer = new(new SpectrumAnalyzerOptions
@@ -30,6 +31,7 @@ public sealed class AudioVisualizationEngine
     private readonly float[] _sampleRing = new float[FftSize];
     private readonly float[] _analysisWindow = new float[FftSize];
     private readonly float[] _audioBands = new float[BandCount];
+    private readonly float[] _silenceBands = new float[BandCount];
     private readonly float[] _idleBands = new float[BandCount];
     private readonly float[] _bands = new float[BandCount];
     private readonly float[] _audioWaveform = new float[WaveformPointCount];
@@ -44,8 +46,9 @@ public sealed class AudioVisualizationEngine
     private float _peak;
     private float _audioBlend;
     private double _idleTime;
-    private DateTimeOffset _lastAudibleAt = DateTimeOffset.MinValue;
+    private bool _hasAudioSignal;
     private DateTimeOffset _lastPcmFrameAt = DateTimeOffset.MinValue;
+    private DateTimeOffset _lastRealPcmFrameAt = DateTimeOffset.MinValue;
     private DateTimeOffset _updatedAt = DateTimeOffset.UtcNow;
 
     public void ProcessFrame(AudioCaptureFrame frame)
@@ -82,15 +85,33 @@ public sealed class AudioVisualizationEngine
 
             CopyRingToAnalysisWindow();
             var analysis = _analyzer.Analyze(_analysisWindow, 1, frame.SampleRate);
-            var elapsed = GetElapsedSinceLastAudioFrame(frame, frameCount);
-            _lastPcmFrameAt = frame.CapturedAt;
+            // Multiple loopback endpoints are read concurrently. Clamp packet timestamps
+            // so a device handoff cannot move the shared DSP clock backwards.
+            var packetAt = _lastPcmFrameAt != DateTimeOffset.MinValue &&
+                           frame.CapturedAt < _lastPcmFrameAt
+                ? _lastPcmFrameAt
+                : frame.CapturedAt;
+            var elapsed = GetElapsedSinceLastAudioFrame(packetAt, frameCount, frame.SampleRate);
+            _lastPcmFrameAt = packetAt;
 
-            if (!frame.IsSyntheticSilence && !analysis.IsSilent)
-            {
-                _lastAudibleAt = frame.CapturedAt;
+            // Only actual WASAPI packets update playback freshness. Synthetic silence
+            // advances spectrum decay, but must not keep an ended audio stream "fresh".
+            if (!frame.IsSyntheticSilence)
+                _lastRealPcmFrameAt = packetAt;
+
+            // Both a real WASAPI silent packet and the first synthetic silence frame
+            // are explicit release signals. Synthetic frames never extend freshness.
+            _hasAudioSignal = !frame.IsSyntheticSilence &&
+                              !frame.IsSilentPacket &&
+                              _audioRms >= AudioSignalThreshold;
+
+            // Continue easing spectrum bands toward zero during silence so the last
+            // music frame cannot remain frozen underneath the crossfade.
+            if (analysis.IsSilent)
+                _smoother.Process(_silenceBands, elapsed).Span.CopyTo(_audioBands);
+            else
                 _smoother.Process(analysis.Bands.Span, elapsed).Span.CopyTo(_audioBands);
-                CopyWaveformFromRing(_audioWaveform);
-            }
+            CopyWaveformFromRing(_audioWaveform);
         }
     }
 
@@ -103,9 +124,9 @@ public sealed class AudioVisualizationEngine
         lock (_sync)
         {
             var seconds = Math.Clamp(elapsed.TotalSeconds, 0d, 0.1d);
-            var hasRecentAudio = _lastAudibleAt != DateTimeOffset.MinValue &&
-                                 now - _lastAudibleAt < IdleAfter;
-            var targetBlend = hasRecentAudio ? 1f : 0f;
+            var pcmIsFresh = _lastRealPcmFrameAt != DateTimeOffset.MinValue &&
+                             now - _lastRealPcmFrameAt <= AudioFrameFreshness;
+            var targetBlend = _hasAudioSignal && pcmIsFresh ? 1f : 0f;
             var responseSeconds = targetBlend > _audioBlend
                 ? AudioAttackSeconds
                 : AudioReleaseSeconds;
@@ -141,13 +162,13 @@ public sealed class AudioVisualizationEngine
         }
     }
 
-    private TimeSpan GetElapsedSinceLastAudioFrame(AudioCaptureFrame frame, int frameCount)
+    private TimeSpan GetElapsedSinceLastAudioFrame(DateTimeOffset packetAt, int frameCount, int sampleRate)
     {
         // Use the PCM stream cadence, not the 60 Hz render timer. The renderer must
         // not consume the time interval that belongs to the next WASAPI packet.
         var elapsed = _lastPcmFrameAt == DateTimeOffset.MinValue
-            ? TimeSpan.FromSeconds(frameCount / (double)frame.SampleRate)
-            : frame.CapturedAt - _lastPcmFrameAt;
+            ? TimeSpan.FromSeconds(frameCount / (double)sampleRate)
+            : packetAt - _lastPcmFrameAt;
 
         if (elapsed < TimeSpan.Zero) return TimeSpan.Zero;
         return elapsed > TimeSpan.FromMilliseconds(100) ? TimeSpan.FromMilliseconds(100) : elapsed;

@@ -155,17 +155,17 @@
                         <Border Height="1" Background="#203044"/>
 
                         <StackPanel Spacing="8">
-                            <TextBlock Text="03  /  DISPLAY MODE" Foreground="#91A4BA" FontSize="9"
+                            <TextBlock Text="03  /  WALLPAPER SCREENS" Foreground="#91A4BA" FontSize="9"
                                        FontWeight="SemiBold" CharacterSpacing="130"/>
                             <ComboBox x:Name="DisplayModeComboBox" HorizontalAlignment="Stretch"
                                       Background="#142235" Foreground="#E5EDF7"
                                       SelectionChanged="DisplayModeComboBox_SelectionChanged">
                                 <ComboBoxItem Content="PC screen only"/>
                                 <ComboBoxItem Content="Second screen only"/>
-                                <ComboBoxItem Content="Duplicate displays"/>
-                                <ComboBoxItem Content="Extend displays"/>
+                                <ComboBoxItem Content="Duplicate on each screen"/>
+                                <ComboBoxItem Content="Extend across screens"/>
                             </ComboBox>
-                            <TextBlock Text="Applies the Windows projection layout before setting the live wallpaper."
+                            <TextBlock Text="Controls where PulseWall draws the wallpaper only. Windows display arrangement and monitor settings are never changed."
                                        Foreground="#788CA3" FontSize="10" TextWrapping="Wrap"/>
                         </StackPanel>
 

@@ -17,9 +17,11 @@ public sealed partial class MainWindow : Window
 {
     private readonly AudioVisualizationEngine _visualizer = new();
     private readonly DisplayTopologyService _displayTopology = new();
-    private readonly DisplayProjectionService _displayProjectionService = new();
     private readonly PulseWallSettingsStore _settingsStore = new();
     private readonly DispatcherQueueTimer _renderTimer;
+    private readonly DispatcherQueueTimer _displayRefreshTimer;
+    private readonly Dictionary<string, WallpaperWindow> _wallpaperWindows =
+        new(StringComparer.OrdinalIgnoreCase);
 
     private PulseWallSettings _settings = new();
     private MultiEndpointLoopbackCaptureService? _capture;
@@ -27,11 +29,13 @@ public sealed partial class MainWindow : Window
     private Task? _captureReader;
     private WallpaperWindow? _wallpaperWindow;
     private VisualizationStyle _style = VisualizationStyle.AuroraSpectrum;
-    private DisplayProjectionMode _displayMode = DisplayProjectionMode.Extend;
+    private WallpaperDisplayMode _displayMode = WallpaperDisplayMode.Extend;
     private DateTimeOffset _lastRender = DateTimeOffset.UtcNow;
     private bool _isBusy;
     private bool _isClosing;
     private bool _isInitializing = true;
+    private bool _isSyncingWallpaperTargets;
+    private bool _secondScreenFallback;
     private DateTimeOffset _captureStartedAtUtc = DateTimeOffset.MinValue;
 
     public MainWindow(bool restoreWallpaperOnStartup = false)
@@ -53,10 +57,20 @@ public sealed partial class MainWindow : Window
         _isInitializing = false;
 
         _renderTimer = DispatcherQueue.CreateTimer();
-        _renderTimer.Interval = TimeSpan.FromMilliseconds(16);
+        _renderTimer.Interval = TimeSpan.FromTicks(TimeSpan.TicksPerSecond / 60);
         _renderTimer.IsRepeating = true;
         _renderTimer.Tick += RenderTimer_Tick;
         _renderTimer.Start();
+
+        _displayRefreshTimer = DispatcherQueue.CreateTimer();
+        _displayRefreshTimer.Interval = TimeSpan.FromSeconds(1);
+        _displayRefreshTimer.IsRepeating = true;
+        _displayRefreshTimer.Tick += (_, _) =>
+        {
+            if (!_isClosing && !_isBusy && !_isSyncingWallpaperTargets && _wallpaperWindows.Count > 0)
+                _ = SynchronizeWallpaperTargetsFromTimerAsync();
+        };
+        _displayRefreshTimer.Start();
 
         Closed += MainWindow_Closed;
 
@@ -76,9 +90,9 @@ public sealed partial class MainWindow : Window
             var monitors = _displayTopology.GetActiveMonitors();
             var virtualBounds = _displayTopology.GetVirtualScreenBounds();
             var layout = DisplayModeLabel(_displayMode);
-            DisplaySummary.Text = monitors.Count == 1
-                ? $"{layout} · 1 active display · {virtualBounds.Width} × {virtualBounds.Height}"
-                : $"{layout} · {monitors.Count} active displays · {virtualBounds.Width} × {virtualBounds.Height} virtual desktop";
+            _secondScreenFallback = IsSecondScreenFallback(monitors);
+            var suffix = _secondScreenFallback ? " · second screen unavailable — using PC screen" : string.Empty;
+            DisplaySummary.Text = $"{monitors.Count} connected display(s) · wallpaper: {layout}{suffix} · virtual desktop {virtualBounds.Width} × {virtualBounds.Height}";
         }
         catch (Exception exception)
         {
@@ -95,7 +109,11 @@ public sealed partial class MainWindow : Window
         _visualizer.Tick(elapsed, now);
 
         var snapshot = _visualizer.GetSnapshot();
-        PreviewCanvas.Invalidate();
+        // Once the desktop wallpaper is active, the wallpaper window is the
+        // only canvas that needs continuous redraws. Keep the control app's
+        // audio meters/status live without drawing the same composition twice.
+        if (_wallpaperWindows.Count == 0)
+            PreviewCanvas.Invalidate();
         PreviewStateText.Text = snapshot.IsIdle ? "AMBIENT ANIMATION" : "REACTING TO AUDIO";
         LevelBar.Value = Math.Clamp(snapshot.Rms * 400d, 0d, 100d);
         LevelText.Text = snapshot.Rms <= 0.00001f
@@ -145,17 +163,18 @@ public sealed partial class MainWindow : Window
             AudioDiagnosticsText.Text = "No audio monitoring running";
         }
 
-        if (_wallpaperWindow?.IsAttached == true)
+        if (_wallpaperWindows.Count > 0 && _wallpaperWindows.Values.All(window => window.IsAttached))
         {
-            var displayCount = _wallpaperWindow.MonitorCount;
             StatusText.Text = snapshot.IsIdle ? "WALLPAPER ACTIVE" : "LIVE WALLPAPER";
             StatusIndicator.Fill = new SolidColorBrush(Color.FromArgb(255, 82, 225, 196));
-            DisplaySummary.Text = displayCount <= 1
-                ? $"{DisplayModeLabel(_displayMode)} · Wallpaper active · {_wallpaperWindow.HostMode}"
-                : $"{DisplayModeLabel(_displayMode)} · Wallpaper spans {displayCount} displays · {_wallpaperWindow.HostMode}";
+            var fallbackLabel = _secondScreenFallback ? " · second screen unavailable — using PC screen" : string.Empty;
+            DisplaySummary.Text = $"{DisplayModeLabel(_displayMode)} · {_wallpaperWindows.Count} wallpaper surface(s) active{fallbackLabel}";
 
-            if (!string.IsNullOrWhiteSpace(_wallpaperWindow.LastAttachError))
-                SignalHint.Text = $"Wallpaper re-attach: {_wallpaperWindow.LastAttachError}";
+            var attachError = _wallpaperWindows.Values
+                .Select(window => window.LastAttachError)
+                .FirstOrDefault(error => !string.IsNullOrWhiteSpace(error));
+            if (!string.IsNullOrWhiteSpace(attachError))
+                SignalHint.Text = $"Wallpaper re-attach: {attachError}";
         }
         else
         {
@@ -176,7 +195,8 @@ public sealed partial class MainWindow : Window
         SetModeButton(AuroraButton, _style == VisualizationStyle.AuroraSpectrum);
         SetModeButton(OrbitButton, _style == VisualizationStyle.NeonOrbit);
         StyleLabel.Text = _style == VisualizationStyle.NeonOrbit ? "NEON ORBIT" : "AURORA SPECTRUM";
-        _wallpaperWindow?.SetStyle(_style);
+        foreach (var wallpaper in _wallpaperWindows.Values)
+            wallpaper.SetStyle(_style);
 
         SaveSettings(_settings with { SelectedStyle = _style });
         PreviewCanvas.Invalidate();
@@ -212,50 +232,14 @@ public sealed partial class MainWindow : Window
 
         try
         {
-            SignalHint.Text = $"Switching Windows to {DisplayModeLabel(_displayMode)}…";
-            await _displayProjectionService.ApplyAsync(_displayMode);
-            RefreshDisplaySummary();
-
             await StartCaptureAsync();
+            await SynchronizeWallpaperTargetsAsync();
 
-            if (_wallpaperWindow is not null)
-            {
-                _wallpaperWindow.SetStyle(_style);
-                if (!_wallpaperWindow.EnsureAttached(out var reattachError))
-                    throw new InvalidOperationException(reattachError);
-            }
-            else
-            {
-                var wallpaper = new WallpaperWindow(_visualizer, _style);
-                wallpaper.Activate();
-
-                try
-                {
-                    await wallpaper.WaitUntilReadyAsync();
-
-                    if (!wallpaper.TryAttachToDesktop(out var attachError))
-                        throw new InvalidOperationException(attachError);
-
-                    _wallpaperWindow = wallpaper;
-                    wallpaper.Closed += (_, _) =>
-                    {
-                        if (ReferenceEquals(_wallpaperWindow, wallpaper))
-                        {
-                            _wallpaperWindow = null;
-                            RemoveButton.IsEnabled = false;
-                        }
-                    };
-                }
-                catch
-                {
-                    wallpaper.Close();
-                    throw;
-                }
-            }
-
-            RemoveButton.IsEnabled = true;
-            SaveCurrentPreferences(wallpaperWasActive: true);
-            SignalHint.Text = $"Applied {(_style == VisualizationStyle.NeonOrbit ? "Neon Orbit" : "Aurora Spectrum")} across the Windows desktop. Play anything to make it react.";
+            RemoveButton.IsEnabled = _wallpaperWindows.Count > 0;
+            SaveCurrentPreferences(wallpaperWasActive: _wallpaperWindows.Count > 0);
+            SignalHint.Text = _secondScreenFallback
+                ? "Second screen is not connected, so PulseWall is using the PC screen. Windows display settings were not changed."
+                : $"Applied {(_style == VisualizationStyle.NeonOrbit ? "Neon Orbit" : "Aurora Spectrum")} to {DisplayModeLabel(_displayMode)}. Windows display settings were not changed.";
             StatusText.Text = "WALLPAPER ACTIVE";
             RefreshDisplaySummary();
         }
@@ -287,8 +271,8 @@ public sealed partial class MainWindow : Window
             SampleRate = 48_000,
             Channels = 2,
             BufferLengthMilliseconds = 60,
-            SilenceTimeoutMilliseconds = 140,
-            SilenceFrameIntervalMilliseconds = 40,
+            SilenceTimeoutMilliseconds = 60,
+            SilenceFrameIntervalMilliseconds = 16,
             QueueCapacity = 8
         });
 
@@ -344,7 +328,9 @@ public sealed partial class MainWindow : Window
         RemoveButton.IsEnabled = false;
         try
         {
-            _wallpaperWindow?.Close();
+            foreach (var wallpaper in _wallpaperWindows.Values.ToArray())
+                wallpaper.Close();
+            _wallpaperWindows.Clear();
             _wallpaperWindow = null;
             await StopCaptureAsync();
             SaveCurrentPreferences(wallpaperWasActive: false);
@@ -401,20 +387,141 @@ public sealed partial class MainWindow : Window
         if (_isInitializing || DisplayModeComboBox.SelectedIndex < 0)
             return;
 
-        _displayMode = (DisplayProjectionMode)DisplayModeComboBox.SelectedIndex;
+        _displayMode = (WallpaperDisplayMode)DisplayModeComboBox.SelectedIndex;
         SaveSettings(_settings with { SelectedDisplayMode = _displayMode });
-        SignalHint.Text = $"{DisplayModeLabel(_displayMode)} will be applied before the wallpaper.";
+        SignalHint.Text = $"{DisplayModeLabel(_displayMode)} controls wallpaper placement only; Windows display settings stay unchanged.";
+
+        if (_wallpaperWindows.Count > 0)
+            _ = SynchronizeWallpaperTargetsFromTimerAsync();
     }
 
-    private static string DisplayModeLabel(DisplayProjectionMode mode) =>
+    private static string DisplayModeLabel(WallpaperDisplayMode mode) =>
         mode switch
         {
-            DisplayProjectionMode.PcScreenOnly => "PC screen only",
-            DisplayProjectionMode.SecondScreenOnly => "Second screen only",
-            DisplayProjectionMode.Duplicate => "Duplicate displays",
-            DisplayProjectionMode.Extend => "Extend displays",
-            _ => "Extend displays"
+            WallpaperDisplayMode.PcScreenOnly => "PC screen only",
+            WallpaperDisplayMode.SecondScreenOnly => "Second screen only",
+            WallpaperDisplayMode.Duplicate => "Duplicate on each screen",
+            WallpaperDisplayMode.Extend => "Extend across screens",
+            _ => "Extend across screens"
         };
+
+    private bool IsSecondScreenFallback(IReadOnlyList<DisplayMonitor> monitors) =>
+        _displayMode == WallpaperDisplayMode.SecondScreenOnly &&
+        !monitors.Any(monitor => !monitor.IsPrimary);
+
+    private IReadOnlyList<WallpaperTarget> ResolveWallpaperTargets()
+    {
+        var monitors = _displayTopology.GetActiveMonitors();
+        if (monitors.Count == 0)
+            throw new InvalidOperationException("Windows did not report any active displays.");
+
+        var primary = monitors.FirstOrDefault(monitor => monitor.IsPrimary) ?? monitors[0];
+        var secondary = monitors.FirstOrDefault(monitor => !monitor.IsPrimary);
+
+        return _displayMode switch
+        {
+            WallpaperDisplayMode.PcScreenOnly =>
+                new[] { new WallpaperTarget("single", primary.Bounds) },
+
+            WallpaperDisplayMode.SecondScreenOnly =>
+                new[] { new WallpaperTarget("single", (secondary ?? primary).Bounds) },
+
+            WallpaperDisplayMode.Duplicate =>
+                monitors.Select(monitor =>
+                    new WallpaperTarget(monitor.DeviceName, monitor.Bounds)).ToArray(),
+
+            WallpaperDisplayMode.Extend =>
+                new[] { new WallpaperTarget("virtual", _displayTopology.GetVirtualScreenBounds()) },
+
+            _ => new[] { new WallpaperTarget("single", primary.Bounds) }
+        };
+    }
+
+    private async Task SynchronizeWallpaperTargetsFromTimerAsync()
+    {
+        try
+        {
+            await SynchronizeWallpaperTargetsAsync();
+        }
+        catch (Exception exception)
+        {
+            SignalHint.Text = $"Display target update: {exception.Message}";
+        }
+    }
+
+    private async Task SynchronizeWallpaperTargetsAsync()
+    {
+        if (_isSyncingWallpaperTargets || _isClosing)
+            return;
+
+        _isSyncingWallpaperTargets = true;
+        try
+        {
+            var targets = ResolveWallpaperTargets();
+            var desiredKeys = targets.Select(target => target.Key)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var stale in _wallpaperWindows.Keys
+                         .Where(key => !desiredKeys.Contains(key))
+                         .ToArray())
+            {
+                var window = _wallpaperWindows[stale];
+                _wallpaperWindows.Remove(stale);
+                window.Close();
+            }
+
+            foreach (var target in targets)
+            {
+                if (_wallpaperWindows.TryGetValue(target.Key, out var existing))
+                {
+                    existing.SetStyle(_style);
+                    if (!existing.SetTargetBounds(target.Bounds, out var attachError))
+                        throw new InvalidOperationException(attachError);
+                    continue;
+                }
+
+                var wallpaper = new WallpaperWindow(_visualizer, _style, target.Bounds);
+                wallpaper.Activate();
+                try
+                {
+                    await wallpaper.WaitUntilReadyAsync();
+                    if (!wallpaper.TryAttachToDesktop(out var attachError))
+                        throw new InvalidOperationException(attachError);
+
+                    _wallpaperWindows[target.Key] = wallpaper;
+                    wallpaper.Closed += (_, _) =>
+                    {
+                        if (_wallpaperWindows.TryGetValue(target.Key, out var current) &&
+                            ReferenceEquals(current, wallpaper))
+                            _wallpaperWindows.Remove(target.Key);
+
+                        UpdatePrimaryWallpaperWindow();
+                        RemoveButton.IsEnabled = _wallpaperWindows.Count > 0;
+                    };
+                }
+                catch
+                {
+                    wallpaper.Close();
+                    throw;
+                }
+            }
+
+            UpdatePrimaryWallpaperWindow();
+            RemoveButton.IsEnabled = _wallpaperWindows.Count > 0;
+            RefreshDisplaySummary();
+        }
+        finally
+        {
+            _isSyncingWallpaperTargets = false;
+        }
+    }
+
+    private void UpdatePrimaryWallpaperWindow()
+    {
+        _wallpaperWindow = _wallpaperWindows.Values.FirstOrDefault();
+    }
+
+    private sealed record WallpaperTarget(string Key, DisplayBounds Bounds);
 
     private void StartupOptions_Click(object sender, RoutedEventArgs e)
     {
@@ -495,7 +602,10 @@ public sealed partial class MainWindow : Window
 
         _isClosing = true;
         _renderTimer.Stop();
-        _wallpaperWindow?.Close();
+        _displayRefreshTimer.Stop();
+        foreach (var wallpaper in _wallpaperWindows.Values.ToArray())
+            wallpaper.Close();
+        _wallpaperWindows.Clear();
         _wallpaperWindow = null;
         await StopCaptureAsync();
     }

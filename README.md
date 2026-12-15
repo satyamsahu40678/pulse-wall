@@ -2,7 +2,7 @@
 
 **A live Windows wallpaper that reacts to the sound playing on your PC.**
 
-Open PulseWall, choose one of two visualizers, choose a Windows projection layout, and click **Apply as wallpaper**. PulseWall automatically monitors active playback outputs and follows the endpoint that is actually carrying sound, so you do not need to select headphones or speakers manually. It renders behind desktop icons and blends smoothly between live audio and ambient motion.
+Open PulseWall, choose one of two visualizers, choose a wallpaper screen layout, and click **Apply as wallpaper**. PulseWall automatically monitors active playback outputs and follows the endpoint that is actually carrying sound, so you do not need to select headphones or speakers manually. It renders behind desktop icons and blends smoothly between live audio and ambient motion.
 
 ## The two wallpaper designs
 
@@ -20,10 +20,10 @@ Both share the same local audio engine. Spotify, browsers, VLC, games, and other
 - Audio diagnostics: real packet count, sample rate, last-packet age, and RMS.
 - WinUI 3 control app with a Win2D preview.
 - Explorer WorkerW hosting for classic and raised Windows desktop hierarchies.
-- Windows display projection via the built-in DisplaySwitch utility.
-- Virtual desktop sizing across connected monitors.
-- Windows projection modes: PC screen only, Second screen only, Duplicate, and Extend.
-- Persistent settings for visualizer, projection mode, and startup preferences.
+- Wallpaper-only screen placement: PC screen only, Second screen only, Duplicate on each screen, and Extend across the virtual desktop.
+- Automatic fallback to the PC screen when the selected second screen disconnects.
+- Per-monitor wallpaper windows for independent placement; Windows display topology is never changed.
+- Persistent settings for visualizer, wallpaper screen placement, and startup preferences.
 - Optional launch-at-sign-in and restore-last-wallpaper behaviour.
 - Self-contained win-x64 single-file EXE publishing and a `make package` target.
 
@@ -55,20 +55,15 @@ Output: `artifacts/PulseWall-win-x64.zip`.
 
 1. Run `PulseWall.exe`.
 2. Choose **Aurora Spectrum** or **Neon Orbit**.
-3. Choose **PC screen only**, **Second screen only**, **Duplicate displays**, or **Extend displays**.
-4. Click **Apply as wallpaper**. PulseWall applies the selected Windows projection layout before attaching the wallpaper.
+3. Choose **PC screen only**, **Second screen only**, **Duplicate on each screen**, or **Extend across screens**. These choices affect only where the wallpaper is drawn; they do not change Windows display settings.
+4. Click **Apply as wallpaper**. If the selected second screen is disconnected, PulseWall automatically places the wallpaper on the PC screen.
 5. Play music or a video on any active Windows output.
 6. Check the diagnostics: packet count and RMS should rise, and the detected output name should follow the audible device.
 7. Click **Remove wallpaper** to restore the normal desktop.
 
 ## Troubleshooting audio
 
-WASAPI loopback captures one selected Windows output endpoint. It does not combine endpoints or identify Spotify separately. If the diagnostic says **0 real audio packets** while music is playing:
-
-- Check Windows Settings → System → Sound → Output.
-- Select that same device in PulseWall.
-- Check Volume mixer to see whether the music app is routed elsewhere.
-- Make sure the app is not muted and audio is playing.
+PulseWall opens loopback capture on active Windows playback endpoints and routes audible packets into one continuous visualizer. It ignores idle buffers from inactive devices and emits one silence marker after the selected audible stream has been quiet for about 180 ms, starting a smooth audio-to-ambient fade without flooding the renderer. When playback moves to another endpoint, the same visualizer state is retained. It does not identify individual apps or store audio. If the diagnostic says **0 audio packets** while music is playing, check Windows Settings → System → Sound and Volume mixer to confirm that the app is routed to an active output.
 - From a Windows developer checkout, run:
 
 ```powershell
@@ -81,7 +76,7 @@ The probe prints the endpoint, actual WASAPI format, real packet count, last-pac
 
 PulseWall handles the classic WorkerW and raised Windows desktop hierarchies in code. This relies on Explorer's internal window hierarchy, not a documented public wallpaper-host API. Hosted CI can validate compilation and tests, but only a real Windows machine can verify desktop z-order, icon click-through, and endpoint capture.
 
-The initial target is Windows 10/11 x64. Multi-monitor mixed-DPI and hot-plug behaviour still needs hands-on validation.
+The initial target is Windows 10/11 x64. Multi-monitor mixed-DPI behaviour still needs hands-on validation. Screen hot-plug is monitored continuously; selecting Second screen only falls back to the primary monitor if the secondary screen disconnects.
 
 ## Settings and privacy
 

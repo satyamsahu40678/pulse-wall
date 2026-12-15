@@ -32,9 +32,9 @@ public sealed record AudioCaptureOptions
             throw new ArgumentOutOfRangeException(nameof(Channels));
         if (BufferLengthMilliseconds is < 20 or > 500)
             throw new ArgumentOutOfRangeException(nameof(BufferLengthMilliseconds));
-        if (SilenceTimeoutMilliseconds is < 50 or > 2_000)
+        if (SilenceTimeoutMilliseconds is < 20 or > 2_000)
             throw new ArgumentOutOfRangeException(nameof(SilenceTimeoutMilliseconds));
-        if (SilenceFrameIntervalMilliseconds is < 20 or > 250)
+        if (SilenceFrameIntervalMilliseconds is < 10 or > 250)
             throw new ArgumentOutOfRangeException(nameof(SilenceFrameIntervalMilliseconds));
         if (QueueCapacity is < 2 or > 128)
             throw new ArgumentOutOfRangeException(nameof(QueueCapacity));
