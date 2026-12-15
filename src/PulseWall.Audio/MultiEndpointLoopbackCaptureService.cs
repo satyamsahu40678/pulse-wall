@@ -81,7 +81,7 @@ public sealed class MultiEndpointLoopbackCaptureService : IAsyncDisposable
                 SingleWriter = false,
                 AllowSynchronousContinuations = false
             });
-            _runCancellation = new CancellationTokenSource();
+            _runCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             _activeDeviceId = null;
             _activeDeviceLastAudibleAt = DateTimeOffset.MinValue;
             _activeDeviceRms = 0f;
