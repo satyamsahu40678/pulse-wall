@@ -11,8 +11,9 @@ namespace PulseWall.Audio;
 public sealed class MultiEndpointLoopbackCaptureService : IAsyncDisposable
 {
     private static readonly TimeSpan DeviceRefreshInterval = TimeSpan.FromMilliseconds(750);
-    private static readonly TimeSpan EndpointSwitchSilence = TimeSpan.FromMilliseconds(90);
-    private const float AudibleThreshold = 0.001f;
+    private static readonly TimeSpan EndpointSwitchSilence = TimeSpan.FromMilliseconds(180);
+    private static readonly TimeSpan RoutedSilenceFrameInterval = TimeSpan.FromMilliseconds(40);
+    private const float AudibleThreshold = 0.0005f;
 
     private readonly AudioOutputDeviceCatalog _catalog = new();
     private readonly AudioCaptureOptions _options;
@@ -75,7 +76,7 @@ public sealed class MultiEndpointLoopbackCaptureService : IAsyncDisposable
             if (_runCancellation is not null)
                 return;
 
-            _frames = Channel.CreateBounded<RoutedFrame>(new BoundedChannelOptions(64)
+            _frames = Channel.CreateBounded<RoutedFrame>(new BoundedChannelOptions(128)
             {
                 FullMode = BoundedChannelFullMode.DropOldest,
                 SingleReader = true,
@@ -108,52 +109,94 @@ public sealed class MultiEndpointLoopbackCaptureService : IAsyncDisposable
         var channel = Volatile.Read(ref _frames)
             ?? throw new InvalidOperationException("Start audio monitoring before reading frames.");
 
-        await foreach (var routed in channel.Reader.ReadAllAsync(cancellationToken).ConfigureAwait(false))
-        {
-            var now = routed.Frame.CapturedAt;
-            var isCurrentEndpoint = string.Equals(
-                _activeDeviceId, routed.DeviceId, StringComparison.OrdinalIgnoreCase);
+        // Keep one silence clock for the selected audible route. Inactive endpoints
+        // no longer flood the shared queue with their own synthetic silence packets.
+        using var silenceTimer = new PeriodicTimer(RoutedSilenceFrameInterval);
+        var channelReady = channel.Reader.WaitToReadAsync(cancellationToken).AsTask();
+        var silenceTick = silenceTimer.WaitForNextTickAsync(cancellationToken).AsTask();
 
-            if (routed.Rms < AudibleThreshold)
+        while (true)
+        {
+            var completed = await Task.WhenAny(channelReady, silenceTick).ConfigureAwait(false);
+
+            if (completed == channelReady)
             {
-                // Forward silence from the current endpoint immediately. These frames
-                // drive the visualizer's release envelope instead of leaving the last
-                // music frame frozen while WASAPI is quiet.
-                if (isCurrentEndpoint)
+                if (!await channelReady.ConfigureAwait(false))
+                    yield break;
+
+                while (channel.Reader.TryRead(out var routed))
                 {
-                    _activeDeviceIsSilent = true;
-                    ActiveDeviceName = routed.DeviceName;
-                    Interlocked.Exchange(ref _lastRmsBits, BitConverter.DoubleToInt64Bits(0d));
-                    yield return routed.Frame;
+                    if (TryRouteAudibleFrame(routed, out var audioFrame))
+                        yield return audioFrame;
                 }
 
-                continue;
+                channelReady = channel.Reader.WaitToReadAsync(cancellationToken).AsTask();
             }
 
-            var activeIsStale =
-                _activeDeviceLastAudibleAt == DateTimeOffset.MinValue ||
-                now - _activeDeviceLastAudibleAt >= EndpointSwitchSilence;
+            if (completed == silenceTick)
+            {
+                if (!await silenceTick.ConfigureAwait(false))
+                    yield break;
 
-            var shouldSwitch = _activeDeviceId is null ||
-                               isCurrentEndpoint ||
-                               _activeDeviceIsSilent ||
-                               activeIsStale ||
-                               routed.Rms > Math.Max(AudibleThreshold * 2f, _activeDeviceRms * 1.8f);
+                if (TryCreateRouteSilenceFrame(out var silenceFrame))
+                    yield return silenceFrame;
 
-            if (!shouldSwitch)
-                continue;
-
-            _activeDeviceId = routed.DeviceId;
-            _activeDeviceLastAudibleAt = now;
-            _activeDeviceRms = routed.Rms;
-            _activeDeviceIsSilent = false;
-            ActiveDeviceName = routed.DeviceName;
-            Interlocked.Exchange(ref _lastPacketUtcTicks, now.UtcTicks);
-            Interlocked.Exchange(ref _lastRmsBits, BitConverter.DoubleToInt64Bits(routed.Rms));
-            yield return routed.Frame;
+                silenceTick = silenceTimer.WaitForNextTickAsync(cancellationToken).AsTask();
+            }
         }
     }
 
+    private bool TryRouteAudibleFrame(RoutedFrame routed, out AudioCaptureFrame frame)
+    {
+        frame = null!;
+        if (routed.Rms < AudibleThreshold)
+            return false;
+
+        var now = routed.Frame.CapturedAt;
+        var isCurrentEndpoint = string.Equals(
+            _activeDeviceId, routed.DeviceId, StringComparison.OrdinalIgnoreCase);
+        var activeIsStale = _activeDeviceLastAudibleAt == DateTimeOffset.MinValue ||
+                            now - _activeDeviceLastAudibleAt >= EndpointSwitchSilence;
+
+        var shouldSwitch = _activeDeviceId is null ||
+                           isCurrentEndpoint ||
+                           _activeDeviceIsSilent ||
+                           activeIsStale ||
+                           routed.Rms > Math.Max(AudibleThreshold * 2f, _activeDeviceRms * 1.8f);
+
+        if (!shouldSwitch)
+            return false;
+
+        _activeDeviceId = routed.DeviceId;
+        _activeDeviceLastAudibleAt = now;
+        _activeDeviceRms = routed.Rms;
+        _activeDeviceIsSilent = false;
+        ActiveDeviceName = routed.DeviceName;
+        Interlocked.Exchange(ref _lastPacketUtcTicks, now.UtcTicks);
+        Interlocked.Exchange(ref _lastRmsBits, BitConverter.DoubleToInt64Bits(routed.Rms));
+        frame = routed.Frame;
+        return true;
+    }
+
+    private bool TryCreateRouteSilenceFrame(out AudioCaptureFrame frame)
+    {
+        frame = null!;
+        if (_activeDeviceId is null ||
+            _activeDeviceIsSilent ||
+            _activeDeviceLastAudibleAt == DateTimeOffset.MinValue)
+            return false;
+
+        var now = DateTimeOffset.UtcNow;
+        if (now - _activeDeviceLastAudibleAt < EndpointSwitchSilence)
+            return false;
+
+        // Emit exactly one explicit silence marker after the active stream goes quiet.
+        // A new audible endpoint can then take over without restarting the DSP engine.
+        _activeDeviceIsSilent = true;
+        Interlocked.Exchange(ref _lastRmsBits, BitConverter.DoubleToInt64Bits(0d));
+        frame = AudioCaptureFrame.CreateSilence(_options.SampleRate, _options.Channels, now);
+        return true;
+    }
     public async Task StopAsync(CancellationToken cancellationToken = default)
     {
         if (Volatile.Read(ref _isDisposed) != 0)
@@ -288,16 +331,17 @@ public sealed class MultiEndpointLoopbackCaptureService : IAsyncDisposable
         {
             await foreach (var frame in entry.Capture.ReadFramesAsync(cancellationToken).ConfigureAwait(false))
             {
-                var rms = frame.IsSyntheticSilence || frame.IsSilentPacket
-                    ? 0f
-                    : CalculateRms(frame);
+                // Inactive outputs may continuously produce silence. Discard those
+                // packets here; one central route timer emits silence only for the
+                // currently selected audible endpoint.
+                if (frame.IsSyntheticSilence || frame.IsSilentPacket)
+                    continue;
 
-                if (rms >= AudibleThreshold)
-                    Interlocked.Increment(ref _packetsReceived);
+                var rms = CalculateRms(frame);
+                if (rms < AudibleThreshold)
+                    continue;
 
-                // Keep quiet and synthetic-silence frames too. The active route needs
-                // a timely silence signal to fade smoothly, and a new audible route
-                // must be able to take over without restarting the visualizer.
+                Interlocked.Increment(ref _packetsReceived);
                 var routed = new RoutedFrame(entry.Device.Id, entry.Device.Name, frame, rms);
                 Volatile.Read(ref _frames)?.Writer.TryWrite(routed);
             }
