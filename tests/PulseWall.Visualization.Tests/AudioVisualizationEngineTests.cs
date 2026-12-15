@@ -35,7 +35,7 @@ public sealed class AudioVisualizationEngineTests
         var capturedAt = DateTimeOffset.UtcNow;
         var frame = new AudioCaptureFrame(samples, 2, sampleRate, capturedAt);
         engine.ProcessFrame(frame);
-        engine.Tick(TimeSpan.FromMilliseconds(16), capturedAt.AddMilliseconds(16));
+        engine.Tick(TimeSpan.FromMilliseconds(32), capturedAt.AddMilliseconds(32));
 
         var snapshot = engine.GetSnapshot();
         Assert.False(snapshot.IsIdle);
@@ -124,18 +124,21 @@ public sealed class AudioVisualizationEngineTests
     {
         var engine = new AudioVisualizationEngine();
         var start = DateTimeOffset.UtcNow;
-        var samples = new float[4096];
+        var samples = new float[1024];
         for (var index = 0; index < samples.Length; index++)
             samples[index] = 0.7f * MathF.Sin(2f * MathF.PI * 320f * index / 48_000f);
 
-        engine.ProcessFrame(new AudioCaptureFrame(samples, 1, 48_000, start));
-        for (var step = 1; step <= 12; step++)
-            engine.Tick(TimeSpan.FromMilliseconds(16), start.AddMilliseconds(step * 16));
+        for (var step = 0; step < 12; step++)
+        {
+            var capturedAt = start.AddMilliseconds(step * 32);
+            engine.ProcessFrame(new AudioCaptureFrame(samples, 1, 48_000, capturedAt));
+            engine.Tick(TimeSpan.FromMilliseconds(16), capturedAt.AddMilliseconds(16));
+        }
 
         var beforeSilence = engine.GetSnapshot().AudioBlend;
         Assert.True(beforeSilence > 0.4f);
 
-        var silenceAt = start.AddMilliseconds(220);
+        var silenceAt = start.AddMilliseconds(384);
         engine.ProcessFrame(new AudioCaptureFrame(
             new float[512],
             1,
