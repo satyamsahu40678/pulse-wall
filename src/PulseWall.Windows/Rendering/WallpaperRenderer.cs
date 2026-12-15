@@ -76,11 +76,14 @@ internal static class WallpaperRenderer
 
         for (var index = 0; index < barCount; index++)
         {
-            var bandIndex = Math.Clamp(
-                (int)Math.Round(index * (bands.Length - 1d) / (barCount - 1d)),
-                0,
-                bands.Length - 1);
-            var level = Math.Clamp(bands[bandIndex], 0f, 1f);
+            var bandPosition = index * (bands.Length - 1d) / (barCount - 1d);
+            var lowerBand = Math.Clamp((int)Math.Floor(bandPosition), 0, bands.Length - 1);
+            var upperBand = Math.Min(lowerBand + 1, bands.Length - 1);
+            var bandFraction = (float)(bandPosition - lowerBand);
+            var level = Math.Clamp(
+                bands[lowerBand] + (bands[upperBand] - bands[lowerBand]) * bandFraction,
+                0f,
+                1f);
             var shaped = MathF.Pow(level, 0.78f);
             var barHeight = Math.Max(2f, 5f + shaped * availableHeight);
             var x = sidePadding + index * (barWidth + gap);
