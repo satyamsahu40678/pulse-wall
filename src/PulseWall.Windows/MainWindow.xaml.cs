@@ -109,7 +109,11 @@ public sealed partial class MainWindow : Window
         _visualizer.Tick(elapsed, now);
 
         var snapshot = _visualizer.GetSnapshot();
-        PreviewCanvas.Invalidate();
+        // Once the desktop wallpaper is active, the wallpaper window is the
+        // only canvas that needs continuous redraws. Keep the control app's
+        // audio meters/status live without drawing the same composition twice.
+        if (_wallpaperWindows.Count == 0)
+            PreviewCanvas.Invalidate();
         PreviewStateText.Text = snapshot.IsIdle ? "AMBIENT ANIMATION" : "REACTING TO AUDIO";
         LevelBar.Value = Math.Clamp(snapshot.Rms * 400d, 0d, 100d);
         LevelText.Text = snapshot.Rms <= 0.00001f
