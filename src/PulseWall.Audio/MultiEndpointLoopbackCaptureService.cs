@@ -13,6 +13,7 @@ public sealed class MultiEndpointLoopbackCaptureService : IAsyncDisposable
     private static readonly TimeSpan DeviceRefreshInterval = TimeSpan.FromMilliseconds(750);
     private static readonly TimeSpan EndpointSwitchSilence = TimeSpan.FromMilliseconds(180);
     private static readonly TimeSpan RoutedSilenceFrameInterval = TimeSpan.FromMilliseconds(40);
+    private static readonly TimeSpan RoutedPacketMaxAge = TimeSpan.FromMilliseconds(250);
     private const float AudibleThreshold = 0.0005f;
 
     private readonly AudioOutputDeviceCatalog _catalog = new();
@@ -158,7 +159,11 @@ public sealed class MultiEndpointLoopbackCaptureService : IAsyncDisposable
 
         // Use dequeue time for endpoint staleness so packets arriving slightly
         // out of order from independent WASAPI readers cannot move the route clock back.
+        // Drop old queued audio rather than replaying it after a route handoff.
         var now = DateTimeOffset.UtcNow;
+        if (now - routed.Frame.CapturedAt > RoutedPacketMaxAge)
+            return false;
+
         var isCurrentEndpoint = string.Equals(
             _activeDeviceId, routed.DeviceId, StringComparison.OrdinalIgnoreCase);
         var activeIsStale = _activeDeviceLastAudibleAt == DateTimeOffset.MinValue ||
