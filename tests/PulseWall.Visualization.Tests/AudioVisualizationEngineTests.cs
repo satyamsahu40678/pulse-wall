@@ -35,7 +35,7 @@ public sealed class AudioVisualizationEngineTests
         var capturedAt = DateTimeOffset.UtcNow;
         var frame = new AudioCaptureFrame(samples, 2, sampleRate, capturedAt);
         engine.ProcessFrame(frame);
-        engine.Tick(TimeSpan.FromMilliseconds(100), capturedAt.AddMilliseconds(100));
+        engine.Tick(TimeSpan.FromMilliseconds(16), capturedAt.AddMilliseconds(16));
 
         var snapshot = engine.GetSnapshot();
         Assert.False(snapshot.IsIdle);
@@ -53,7 +53,7 @@ public sealed class AudioVisualizationEngineTests
             samples[index] = 0.7f * MathF.Sin(2f * MathF.PI * 440f * index / 48_000f);
 
         engine.ProcessFrame(new AudioCaptureFrame(samples, 1, 48_000, now));
-        engine.Tick(TimeSpan.FromMilliseconds(100), now.AddMilliseconds(100));
+        engine.Tick(TimeSpan.FromMilliseconds(16), now.AddMilliseconds(16));
         Assert.False(engine.GetSnapshot().IsIdle);
 
         for (var step = 1; step <= 150; step++)
@@ -70,7 +70,7 @@ public sealed class AudioVisualizationEngineTests
         for (var index = 0; index < samples.Length; index++)
             samples[index] = 0.7f * MathF.Sin(2f * MathF.PI * 300f * index / 48_000f);
         engine.ProcessFrame(new AudioCaptureFrame(samples, 1, 48_000, now));
-        engine.Tick(TimeSpan.FromMilliseconds(100), now.AddMilliseconds(100));
+        engine.Tick(TimeSpan.FromMilliseconds(16), now.AddMilliseconds(16));
 
         var silence = new AudioCaptureFrame(new float[1024], 2, 48_000, now.AddMilliseconds(300), isSilentPacket: true, isSyntheticSilence: true);
         engine.ProcessFrame(silence);
@@ -94,20 +94,82 @@ public sealed class AudioVisualizationEngineTests
         }
 
         engine.ProcessFrame(new AudioCaptureFrame(samples, 2, 48_000, capturedAt));
-        engine.Tick(TimeSpan.FromMilliseconds(50), capturedAt.AddMilliseconds(50));
+        engine.Tick(TimeSpan.FromMilliseconds(16), capturedAt.AddMilliseconds(16));
         var fadeIn = engine.GetSnapshot().AudioBlend;
 
-        engine.Tick(TimeSpan.FromMilliseconds(50), capturedAt.AddMilliseconds(100));
+        engine.ProcessFrame(new AudioCaptureFrame(samples, 2, 48_000, capturedAt.AddMilliseconds(50)));
+        engine.Tick(TimeSpan.FromMilliseconds(16), capturedAt.AddMilliseconds(66));
         var strongerAudio = engine.GetSnapshot().AudioBlend;
         Assert.InRange(fadeIn, 0f, 1f);
         Assert.True(strongerAudio > fadeIn);
         Assert.True(strongerAudio < 1f);
 
-        engine.Tick(TimeSpan.FromMilliseconds(300), capturedAt.AddMilliseconds(400));
+        var quietAt = capturedAt.AddMilliseconds(100);
+        engine.ProcessFrame(new AudioCaptureFrame(
+            new float[1024],
+            2,
+            48_000,
+            quietAt,
+            isSilentPacket: true,
+            isSyntheticSilence: true));
+        engine.Tick(TimeSpan.FromMilliseconds(16), quietAt.AddMilliseconds(16));
         var fadeOut = engine.GetSnapshot();
         Assert.True(fadeOut.AudioBlend < strongerAudio);
         Assert.True(fadeOut.AudioBlend > 0f);
         Assert.False(fadeOut.IsIdle);
+    }
+
+    [Fact]
+    public void FirstQuietPacketStartsFadeWithoutAnIdleHold()
+    {
+        var engine = new AudioVisualizationEngine();
+        var start = DateTimeOffset.UtcNow;
+        var samples = new float[4096];
+        for (var index = 0; index < samples.Length; index++)
+            samples[index] = 0.7f * MathF.Sin(2f * MathF.PI * 320f * index / 48_000f);
+
+        engine.ProcessFrame(new AudioCaptureFrame(samples, 1, 48_000, start));
+        for (var step = 1; step <= 12; step++)
+            engine.Tick(TimeSpan.FromMilliseconds(16), start.AddMilliseconds(step * 16));
+
+        var beforeSilence = engine.GetSnapshot().AudioBlend;
+        Assert.True(beforeSilence > 0.4f);
+
+        var silenceAt = start.AddMilliseconds(220);
+        engine.ProcessFrame(new AudioCaptureFrame(
+            new float[512],
+            1,
+            48_000,
+            silenceAt,
+            isSilentPacket: true,
+            isSyntheticSilence: true));
+        engine.Tick(TimeSpan.FromMilliseconds(16), silenceAt.AddMilliseconds(16));
+
+        var firstReleaseFrame = engine.GetSnapshot().AudioBlend;
+        Assert.True(firstReleaseFrame < beforeSilence);
+        Assert.True(firstReleaseFrame > 0f);
+    }
+
+    [Fact]
+    public void SwitchingToAnotherAudibleStreamPreservesCurrentBlend()
+    {
+        var engine = new AudioVisualizationEngine();
+        var start = DateTimeOffset.UtcNow;
+        var samples = new float[4096];
+        for (var index = 0; index < samples.Length; index++)
+            samples[index] = 0.65f * MathF.Sin(2f * MathF.PI * 440f * index / 48_000f);
+
+        engine.ProcessFrame(new AudioCaptureFrame(samples, 1, 48_000, start));
+        engine.Tick(TimeSpan.FromMilliseconds(16), start.AddMilliseconds(16));
+        var beforeSwitch = engine.GetSnapshot().AudioBlend;
+
+        var switchedAt = start.AddMilliseconds(32);
+        engine.ProcessFrame(new AudioCaptureFrame(samples, 1, 48_000, switchedAt));
+        engine.Tick(TimeSpan.FromMilliseconds(16), switchedAt.AddMilliseconds(16));
+        var afterSwitch = engine.GetSnapshot().AudioBlend;
+
+        Assert.True(afterSwitch >= beforeSwitch);
+        Assert.True(afterSwitch <= 1f);
     }
 
     [Fact]
