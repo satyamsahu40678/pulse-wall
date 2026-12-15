@@ -33,7 +33,7 @@ public sealed partial class WallpaperWindow : Window
 
         _desktopHost = new DesktopWallpaperHost();
         _renderTimer = DispatcherQueue.CreateTimer();
-        _renderTimer.Interval = TimeSpan.FromMilliseconds(25);
+        _renderTimer.Interval = TimeSpan.FromTicks(TimeSpan.TicksPerSecond / 60);
         _renderTimer.IsRepeating = true;
         _renderTimer.Tick += (_, _) => WallpaperCanvas.Invalidate();
         _renderTimer.Start();
