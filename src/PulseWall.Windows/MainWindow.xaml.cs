@@ -267,7 +267,7 @@ public sealed partial class MainWindow : Window
             SampleRate = 48_000,
             Channels = 2,
             BufferLengthMilliseconds = 60,
-            SilenceTimeoutMilliseconds = 40,
+            SilenceTimeoutMilliseconds = 60,
             SilenceFrameIntervalMilliseconds = 16,
             QueueCapacity = 8
         });
