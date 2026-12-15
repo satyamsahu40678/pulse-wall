@@ -21,4 +21,17 @@ public sealed class IdleSpectrumGeneratorTests
         var second = generator.Generate(TimeSpan.FromMilliseconds(400)).ToArray();
         Assert.False(first.SequenceEqual(second));
     }
+
+    [Fact]
+    public void AmbientSpectrumDoesNotSnapBackOnShortLoopBoundary()
+    {
+        var generator = new IdleSpectrumGenerator();
+        var first = generator.Generate(TimeSpan.FromMilliseconds(16)).ToArray();
+
+        generator.Generate(TimeSpan.FromMinutes(12));
+        var later = generator.Generate(TimeSpan.FromMilliseconds(16)).ToArray();
+
+        Assert.False(first.SequenceEqual(later));
+        Assert.All(later, value => Assert.InRange(value, 0.025f, 0.24f));
+    }
 }
