@@ -156,7 +156,9 @@ public sealed class MultiEndpointLoopbackCaptureService : IAsyncDisposable
         if (routed.Rms < AudibleThreshold)
             return false;
 
-        var now = routed.Frame.CapturedAt;
+        // Use dequeue time for endpoint staleness so packets arriving slightly
+        // out of order from independent WASAPI readers cannot move the route clock back.
+        var now = DateTimeOffset.UtcNow;
         var isCurrentEndpoint = string.Equals(
             _activeDeviceId, routed.DeviceId, StringComparison.OrdinalIgnoreCase);
         var activeIsStale = _activeDeviceLastAudibleAt == DateTimeOffset.MinValue ||
@@ -175,6 +177,8 @@ public sealed class MultiEndpointLoopbackCaptureService : IAsyncDisposable
         _activeDeviceLastAudibleAt = now;
         _activeDeviceRms = routed.Rms;
         _activeDeviceIsSilent = false;
+        _activeDeviceSampleRate = routed.Frame.SampleRate;
+        _activeDeviceChannels = routed.Frame.Channels;
         ActiveDeviceName = routed.DeviceName;
         Interlocked.Exchange(ref _lastPacketUtcTicks, now.UtcTicks);
         Interlocked.Exchange(ref _lastRmsBits, BitConverter.DoubleToInt64Bits(routed.Rms));
