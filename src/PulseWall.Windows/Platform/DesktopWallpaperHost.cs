@@ -51,15 +51,17 @@ internal sealed class DesktopWallpaperHost : IDisposable
     private IntPtr _shellViewHandle;
     private IntPtr _backgroundWorkerHandle;
     private DisplayBounds? _lastBounds;
+    private DisplayBounds? _targetBounds;
     private DesktopHostMode _mode;
     private bool _disposed;
 
     public bool HasWindowHandle => _windowHandle != IntPtr.Zero;
     public bool IsAttached { get; private set; }
     public DesktopHostMode Mode => _mode;
+    public DisplayBounds? TargetBounds => _targetBounds;
     public IReadOnlyList<DisplayMonitor> ActiveMonitors { get; private set; } = Array.Empty<DisplayMonitor>();
 
-    public bool Attach(IntPtr windowHandle, out string error)
+    public bool Attach(IntPtr windowHandle, DisplayBounds targetBounds, out string error)
     {
         if (_disposed)
         {
@@ -74,6 +76,7 @@ internal sealed class DesktopWallpaperHost : IDisposable
         }
 
         _windowHandle = windowHandle;
+        _targetBounds = targetBounds;
         return AttachExisting(out error);
     }
 
@@ -92,7 +95,7 @@ internal sealed class DesktopWallpaperHost : IDisposable
             if (ActiveMonitors.Count == 0)
                 throw new InvalidOperationException("Windows did not report any active displays.");
 
-            var virtualBounds = _displayTopology.GetVirtualScreenBounds();
+            var targetBounds = _targetBounds ?? _displayTopology.GetVirtualScreenBounds();
             var desktop = FindDesktopTargets();
             if (desktop.Parent == IntPtr.Zero || desktop.ShellView == IntPtr.Zero)
             {
@@ -129,7 +132,7 @@ internal sealed class DesktopWallpaperHost : IDisposable
                 }
             }
 
-            var origin = new NativePoint { X = virtualBounds.X, Y = virtualBounds.Y };
+            var origin = new NativePoint { X = targetBounds.X, Y = targetBounds.Y };
             if (!ScreenToClient(desktop.Parent, ref origin))
             {
                 error = $"Windows could not map virtual-screen coordinates (error {Marshal.GetLastWin32Error()}).";
@@ -137,7 +140,7 @@ internal sealed class DesktopWallpaperHost : IDisposable
                 return false;
             }
 
-            var boundsChanged = _lastBounds != virtualBounds;
+            var boundsChanged = _lastBounds != targetBounds;
             var shellTargetsChanged =
                 _shellViewHandle != desktop.ShellView ||
                 _backgroundWorkerHandle != desktop.BackgroundWorker;
@@ -153,8 +156,8 @@ internal sealed class DesktopWallpaperHost : IDisposable
                     insertAfter,
                     origin.X,
                     origin.Y,
-                    virtualBounds.Width,
-                    virtualBounds.Height,
+                    targetBounds.Width,
+                    targetBounds.Height,
                     SwpNoActivate | SwpShowWindow | SwpFrameChanged);
 
                 if (!placed)
@@ -181,7 +184,7 @@ internal sealed class DesktopWallpaperHost : IDisposable
             _parentHandle = desktop.Parent;
             _shellViewHandle = desktop.ShellView;
             _backgroundWorkerHandle = desktop.BackgroundWorker;
-            _lastBounds = virtualBounds;
+            _lastBounds = targetBounds;
             _mode = desktop.Mode;
             IsAttached = true;
             error = string.Empty;
@@ -194,6 +197,14 @@ internal sealed class DesktopWallpaperHost : IDisposable
             IsAttached = false;
             return false;
         }
+    }
+
+    public void SetTargetBounds(DisplayBounds targetBounds)
+    {
+        if (_disposed)
+            throw new ObjectDisposedException(nameof(DesktopWallpaperHost));
+
+        _targetBounds = targetBounds;
     }
 
     private void ApplyWindowStyles(DesktopHostMode mode, out string error)
@@ -320,6 +331,7 @@ internal sealed class DesktopWallpaperHost : IDisposable
         _shellViewHandle = IntPtr.Zero;
         _backgroundWorkerHandle = IntPtr.Zero;
         _lastBounds = null;
+        _targetBounds = null;
         _mode = DesktopHostMode.None;
     }
 
