@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml;
 using PulseWall.Visualization;
 using PulseWall.Windows.Platform;
 using PulseWall.Windows.Rendering;
+using System.Numerics;
 
 namespace PulseWall.Windows;
 
@@ -17,16 +18,22 @@ public sealed partial class WallpaperWindow : Window
         new(TaskCreationOptions.RunContinuationsAsynchronously);
     private VisualizationStyle _style;
     private DisplayBounds _targetBounds;
+    private DisplayBounds _renderBounds;
+    private bool _isExtended;
     private DateTimeOffset _lastHostCheck = DateTimeOffset.MinValue;
 
     public WallpaperWindow(
         AudioVisualizationEngine visualizer,
         VisualizationStyle style,
-        DisplayBounds targetBounds)
+        DisplayBounds targetBounds,
+        DisplayBounds renderBounds,
+        bool isExtended)
     {
         _visualizer = visualizer ?? throw new ArgumentNullException(nameof(visualizer));
         _style = style;
         _targetBounds = targetBounds;
+        _renderBounds = renderBounds;
+        _isExtended = isExtended;
 
         InitializeComponent();
         Title = "PulseWall Desktop Wallpaper";
@@ -77,13 +84,22 @@ public sealed partial class WallpaperWindow : Window
         WallpaperCanvas.Invalidate();
     }
 
-    public bool SetTargetBounds(DisplayBounds targetBounds, out string error)
+    public bool SetTargetBounds(
+        DisplayBounds targetBounds,
+        DisplayBounds renderBounds,
+        bool isExtended,
+        out string error)
     {
-        if (_targetBounds == targetBounds)
+        var placementChanged = _targetBounds != targetBounds;
+        var renderChanged = _renderBounds != renderBounds || _isExtended != isExtended;
+        if (!placementChanged && !renderChanged)
             return EnsureAttached(out error);
 
         _targetBounds = targetBounds;
+        _renderBounds = renderBounds;
+        _isExtended = isExtended;
         _desktopHost.SetTargetBounds(targetBounds);
+
         var attached = EnsureAttached(out error);
         WallpaperCanvas.Invalidate();
         return attached;
@@ -129,6 +145,36 @@ public sealed partial class WallpaperWindow : Window
         if (width < 2f || height < 2f)
             return;
 
-        WallpaperRenderer.Draw(args.DrawingSession, _visualizer.GetSnapshot(), _style, width, height);
+        var snapshot = _visualizer.GetSnapshot();
+        if (!_isExtended)
+        {
+            WallpaperRenderer.Draw(args.DrawingSession, snapshot, _style, width, height);
+            return;
+        }
+
+        // Each monitor owns a correctly clipped desktop surface. For Extend,
+        // draw the same virtual-desktop composition into each surface with the
+        // monitor's virtual offset translated out of view. This avoids relying
+        // on one Explorer WorkerW being large enough to cover every display.
+        var scaleX = width / Math.Max(1f, _targetBounds.Width);
+        var scaleY = height / Math.Max(1f, _targetBounds.Height);
+        var offsetX = (_targetBounds.X - _renderBounds.X) * scaleX;
+        var offsetY = (_targetBounds.Y - _renderBounds.Y) * scaleY;
+        var previousTransform = args.DrawingSession.Transform;
+        args.DrawingSession.Transform =
+            Matrix3x2.CreateTranslation(-offsetX, -offsetY) * previousTransform;
+        try
+        {
+            WallpaperRenderer.Draw(
+                args.DrawingSession,
+                snapshot,
+                _style,
+                _renderBounds.Width * scaleX,
+                _renderBounds.Height * scaleY);
+        }
+        finally
+        {
+            args.DrawingSession.Transform = previousTransform;
+        }
     }
 }
