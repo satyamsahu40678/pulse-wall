@@ -84,8 +84,14 @@ public sealed class AudioVisualizationEngine
 
             CopyRingToAnalysisWindow();
             var analysis = _analyzer.Analyze(_analysisWindow, 1, frame.SampleRate);
-            var elapsed = GetElapsedSinceLastAudioFrame(frame, frameCount);
-            _lastPcmFrameAt = frame.CapturedAt;
+            // Multiple loopback endpoints are read concurrently. Clamp packet timestamps
+            // so a device handoff cannot move the shared DSP clock backwards.
+            var packetAt = _lastPcmFrameAt != DateTimeOffset.MinValue &&
+                           frame.CapturedAt < _lastPcmFrameAt
+                ? _lastPcmFrameAt
+                : frame.CapturedAt;
+            var elapsed = GetElapsedSinceLastAudioFrame(packetAt, frameCount, frame.SampleRate);
+            _lastPcmFrameAt = packetAt;
 
             // A quiet packet is a real state change, not missing data. Start the
             // release transition on that packet instead of waiting through an idle hold.
@@ -150,13 +156,13 @@ public sealed class AudioVisualizationEngine
         }
     }
 
-    private TimeSpan GetElapsedSinceLastAudioFrame(AudioCaptureFrame frame, int frameCount)
+    private TimeSpan GetElapsedSinceLastAudioFrame(DateTimeOffset packetAt, int frameCount, int sampleRate)
     {
         // Use the PCM stream cadence, not the 60 Hz render timer. The renderer must
         // not consume the time interval that belongs to the next WASAPI packet.
         var elapsed = _lastPcmFrameAt == DateTimeOffset.MinValue
-            ? TimeSpan.FromSeconds(frameCount / (double)frame.SampleRate)
-            : frame.CapturedAt - _lastPcmFrameAt;
+            ? TimeSpan.FromSeconds(frameCount / (double)sampleRate)
+            : packetAt - _lastPcmFrameAt;
 
         if (elapsed < TimeSpan.Zero) return TimeSpan.Zero;
         return elapsed > TimeSpan.FromMilliseconds(100) ? TimeSpan.FromMilliseconds(100) : elapsed;
