@@ -16,12 +16,17 @@ public sealed partial class WallpaperWindow : Window
     private readonly TaskCompletionSource<bool> _canvasReady =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
     private VisualizationStyle _style;
+    private DisplayBounds _targetBounds;
     private DateTimeOffset _lastHostCheck = DateTimeOffset.MinValue;
 
-    public WallpaperWindow(AudioVisualizationEngine visualizer, VisualizationStyle style)
+    public WallpaperWindow(
+        AudioVisualizationEngine visualizer,
+        VisualizationStyle style,
+        DisplayBounds targetBounds)
     {
         _visualizer = visualizer ?? throw new ArgumentNullException(nameof(visualizer));
         _style = style;
+        _targetBounds = targetBounds;
 
         InitializeComponent();
         Title = "PulseWall Desktop Wallpaper";
@@ -56,6 +61,7 @@ public sealed partial class WallpaperWindow : Window
 
     public bool IsAttached => _desktopHost.IsAttached;
     public int MonitorCount => _desktopHost.ActiveMonitors.Count;
+    public DisplayBounds TargetBounds => _targetBounds;
     public string? LastAttachError { get; private set; }
     public DesktopHostMode HostMode => _desktopHost.Mode;
 
@@ -71,10 +77,22 @@ public sealed partial class WallpaperWindow : Window
         WallpaperCanvas.Invalidate();
     }
 
+    public bool SetTargetBounds(DisplayBounds targetBounds, out string error)
+    {
+        if (_targetBounds == targetBounds)
+            return EnsureAttached(out error);
+
+        _targetBounds = targetBounds;
+        _desktopHost.SetTargetBounds(targetBounds);
+        var attached = EnsureAttached(out error);
+        WallpaperCanvas.Invalidate();
+        return attached;
+    }
+
     public bool TryAttachToDesktop(out string error)
     {
         var handle = WinRT.Interop.WindowNative.GetWindowHandle(this);
-        var attached = _desktopHost.Attach(handle, out error);
+        var attached = _desktopHost.Attach(handle, _targetBounds, out error);
         LastAttachError = attached ? null : error;
 
         if (attached)
