@@ -40,6 +40,7 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 [Files]
 Source: "..\artifacts\publish\win-x64\PulseWall.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\artifacts\publish\win-x64\README-FIRST.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\artifacts\publish\win-x64\VERSION.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\artifacts\publish\win-x64\Assets\PulseWall.ico"; DestDir: "{app}\Assets"; Flags: ignoreversion
 Source: "..\artifacts\publish\win-x64\Assets\PulseWall.svg"; DestDir: "{app}\Assets"; Flags: ignoreversion
 
