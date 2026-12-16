@@ -32,10 +32,12 @@ internal static class WallpaperRenderer
         VisualizerSnapshot snapshot,
         VisualizationStyle style,
         float width,
-        float height)
+        float height,
+        bool clearCanvas = true)
     {
         var time = snapshot.UpdatedAt.UtcTicks / (double)TimeSpan.TicksPerSecond;
-        session.Clear(Color.FromArgb(255, 3, 6, 16));
+        if (clearCanvas)
+            session.Clear(Color.FromArgb(255, 3, 6, 16));
         DrawStarfield(session, width, height, time);
 
         if (style == VisualizationStyle.NeonOrbit)
