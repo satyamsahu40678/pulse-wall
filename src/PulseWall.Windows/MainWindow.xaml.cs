@@ -104,8 +104,9 @@ public sealed partial class MainWindow : Window
         {
             var monitors = _displayTopology.GetActiveMonitors();
             var virtualBounds = _displayTopology.GetVirtualScreenBounds();
-            var layout = DisplayModeLabel(_displayMode);
-            _secondScreenFallback = IsSecondScreenFallback(monitors);
+            var displayMode = _wallpaperWindows.Count > 0 ? _activeDisplayMode : _displayMode;
+            var layout = DisplayModeLabel(displayMode);
+            _secondScreenFallback = IsSecondScreenFallback(monitors, displayMode);
             var suffix = _secondScreenFallback ? " · second screen unavailable — using PC screen" : string.Empty;
             DisplaySummary.Text = $"{monitors.Count} connected display(s) · wallpaper: {layout}{suffix} · virtual desktop {virtualBounds.Width} × {virtualBounds.Height}";
         }
@@ -183,7 +184,7 @@ public sealed partial class MainWindow : Window
             StatusText.Text = snapshot.IsIdle ? "WALLPAPER ACTIVE" : "LIVE WALLPAPER";
             StatusIndicator.Fill = new SolidColorBrush(Color.FromArgb(255, 82, 225, 196));
             var fallbackLabel = _secondScreenFallback ? " · second screen unavailable — using PC screen" : string.Empty;
-            DisplaySummary.Text = $"{DisplayModeLabel(_displayMode)} · {_wallpaperWindows.Count} wallpaper surface(s) active{fallbackLabel}";
+            DisplaySummary.Text = $"{DisplayModeLabel(_activeDisplayMode)} · {_wallpaperWindows.Count} wallpaper surface(s) active{fallbackLabel}";
 
             var attachError = _wallpaperWindows.Values
                 .Select(window => window.LastAttachError)
@@ -420,8 +421,10 @@ public sealed partial class MainWindow : Window
             _ => "Extend across screens"
         };
 
-    private bool IsSecondScreenFallback(IReadOnlyList<DisplayMonitor> monitors) =>
-        _displayMode == WallpaperDisplayMode.SecondScreenOnly &&
+    private static bool IsSecondScreenFallback(
+        IReadOnlyList<DisplayMonitor> monitors,
+        WallpaperDisplayMode mode) =>
+        mode == WallpaperDisplayMode.SecondScreenOnly &&
         !monitors.Any(monitor => !monitor.IsPrimary);
 
     private WallpaperTarget ResolveWallpaperTargets(WallpaperDisplayMode mode)
@@ -430,7 +433,7 @@ public sealed partial class MainWindow : Window
         if (monitors.Count == 0)
             throw new InvalidOperationException("Windows did not report any active displays.");
 
-        _secondScreenFallback = IsSecondScreenFallback(monitors);
+        _secondScreenFallback = IsSecondScreenFallback(monitors, mode);
         var virtualBounds = _displayTopology.GetVirtualScreenBounds();
         return WallpaperTargetResolver.Resolve(monitors, mode, virtualBounds);
     }
