@@ -78,27 +78,27 @@ jobs:
             export RELEASE_VERSION="$version"
             export RELEASE_DATE="$(date -u +%Y-%m-%d)"
             export CHANGE_ENTRIES="$change_entries"
-            python - <<'PY'
-            import os
-            import re
-            from pathlib import Path
+          python - <<'PY'
+          import os
+          import re
+          from pathlib import Path
 
-            path = Path("CHANGES.md")
-            current = path.read_text(encoding="utf-8")
-            title = "# PulseWall Changes"
-            body = current.split("\n", 1)[1] if current.startswith(title) else current
-            body = re.sub(r"(?ms)^## \[Unreleased\]\s*.*?(?=^## \[|\Z)", "", body).strip()
-            entries = os.environ.get("CHANGE_ENTRIES", "").strip()
-            if not entries:
-                entries = "- No user-facing changes recorded."
-            section = f"## [{os.environ['RELEASE_VERSION']}] - {os.environ['RELEASE_DATE']}\n\n{entries}"
-            path.write_text(
-                f"{title}\n\n## [Unreleased]\n\n_No unreleased changes yet._\n\n"
-                f"{section}\n\n{body}\n",
-                encoding="utf-8",
-            )
-            PY
-
+          path = Path("CHANGES.md")
+          current = path.read_text(encoding="utf-8")
+          title = "# PulseWall Changes"
+          body = current.split("\n", 1)[1] if current.startswith(title) else current
+          body = re.sub(r"(?ms)^## \[Unreleased\]\s*.*?(?=^## \[|\Z)", "", body).strip()
+          entries = os.environ.get("CHANGE_ENTRIES", "").strip()
+          if not entries:
+              entries = "- No user-facing changes recorded."
+          section = f"## [{os.environ['RELEASE_VERSION']}] - {os.environ['RELEASE_DATE']}\n\n{entries}"
+          path.write_text(
+              f"{title}\n\n## [Unreleased]\n\n_No unreleased changes yet._\n\n"
+              f"{section}\n\n{body}\n",
+              encoding="utf-8",
+          )
+          PY
+          PY
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add VERSION CHANGES.md
