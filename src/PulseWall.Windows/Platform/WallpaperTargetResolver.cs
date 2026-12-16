@@ -1,20 +1,20 @@
 namespace PulseWall.Windows.Platform;
 
 /// <summary>
-/// Describes one physical wallpaper surface and the coordinate space it renders.
-/// Extend uses one surface per monitor but draws from a shared virtual-desktop
-/// coordinate space, so no single Explorer WorkerW has to span every display.
+/// Resolves one desktop HWND target. The wallpaper host is intentionally singular:
+/// Explorer's WorkerW/Progman layering is not reliable when several WinUI top-level
+/// windows are independently parented into shell surfaces.
 /// </summary>
 public sealed record WallpaperTarget(
     string Key,
     DisplayBounds Bounds,
-    DisplayBounds RenderBounds,
-    bool IsExtended);
+    WallpaperDisplayMode Mode,
+    IReadOnlyList<DisplayMonitor> Monitors);
 
 /// <summary>Pure, deterministic layout selection for all four wallpaper modes.</summary>
 public static class WallpaperTargetResolver
 {
-    public static IReadOnlyList<WallpaperTarget> Resolve(
+    public static WallpaperTarget Resolve(
         IReadOnlyList<DisplayMonitor> monitors,
         WallpaperDisplayMode mode,
         DisplayBounds virtualBounds)
@@ -31,39 +31,17 @@ public static class WallpaperTargetResolver
         var primary = ordered.FirstOrDefault(monitor => monitor.IsPrimary) ?? ordered[0];
         var secondary = ordered.FirstOrDefault(monitor => !monitor.IsPrimary);
 
-        return mode switch
+        // PC-only/second-only use one monitor-sized surface. Duplicate and Extend
+        // use one virtual-desktop-sized surface so the shell hosts it only once.
+        var bounds = mode switch
         {
-            WallpaperDisplayMode.PcScreenOnly =>
-                new[] { CreateSingle(primary) },
-
-            WallpaperDisplayMode.SecondScreenOnly =>
-                new[] { CreateSingle(secondary ?? primary) },
-
-            WallpaperDisplayMode.Duplicate =>
-                ordered.Select((monitor, index) =>
-                    CreateMonitorTarget(monitor, index, monitor.Bounds, isExtended: false)).ToArray(),
-
-            WallpaperDisplayMode.Extend =>
-                ordered.Select((monitor, index) =>
-                    CreateMonitorTarget(monitor, index, virtualBounds, isExtended: true)).ToArray(),
-
-            _ => new[] { CreateSingle(primary) }
+            WallpaperDisplayMode.PcScreenOnly => primary.Bounds,
+            WallpaperDisplayMode.SecondScreenOnly => (secondary ?? primary).Bounds,
+            WallpaperDisplayMode.Duplicate => virtualBounds,
+            WallpaperDisplayMode.Extend => virtualBounds,
+            _ => primary.Bounds
         };
-    }
 
-    private static WallpaperTarget CreateSingle(DisplayMonitor monitor) =>
-        new("single", monitor.Bounds, monitor.Bounds, IsExtended: false);
-
-    private static WallpaperTarget CreateMonitorTarget(
-        DisplayMonitor monitor,
-        int index,
-        DisplayBounds renderBounds,
-        bool isExtended)
-    {
-        var key = string.IsNullOrWhiteSpace(monitor.DeviceName)
-            ? $"monitor-{index + 1}"
-            : monitor.DeviceName;
-
-        return new WallpaperTarget(key, monitor.Bounds, renderBounds, isExtended);
+        return new WallpaperTarget("single", bounds, mode, ordered);
     }
 }
