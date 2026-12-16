@@ -11,9 +11,6 @@
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <RootNamespace>PulseWall.Windows</RootNamespace>
     <AssemblyName>PulseWall</AssemblyName>
-    <Version>1.0.0</Version>
-    <AssemblyVersion>1.0.0.0</AssemblyVersion>
-    <FileVersion>1.0.0.0</FileVersion>
     <Product>PulseWall — Audio-Reactive Live Wallpaper</Product>
     <ApplicationIcon>Assets\PulseWall.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
