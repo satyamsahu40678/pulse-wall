@@ -40,7 +40,7 @@ Installer creation is kept out of normal CI. To publish a proper Windows applica
 - `PulseWall-win-x64-vX.Y.Z.zip` — portable folder with the executable, logo assets, readme, and `VERSION`.
 - `PulseWall-Setup-win-x64-vX.Y.Z.exe` — per-user installer with Start Menu shortcut, optional desktop shortcut, Installed Apps registration, and an uninstaller.
 
-[Latest GitHub Releases](https://github.com/satyamsahu40678/pulse-wall/releases) · [GitHub Actions](https://github.com/satyamsahu40678/pulse-wall/actions)
+[Latest GitHub Releases](https://github.com/satyamsahu40678/pulse-wall/releases) · [GitHub Actions](https://github.com/satyamsahu40678/pulse-wall/actions) · [Release changelog](CHANGES.md)
 
 The installer does not require administrator privileges. It installs `VERSION` beside the executable. WinUI may extract native dependencies to a temporary folder during first launch.
 
