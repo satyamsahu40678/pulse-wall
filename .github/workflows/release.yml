@@ -87,7 +87,7 @@ jobs:
             current = path.read_text(encoding="utf-8")
             title = "# PulseWall Changes"
             body = current.split("\n", 1)[1] if current.startswith(title) else current
-            body = re.sub(r"(?ms)^## \[Unreleased\\]\s*.*?(?=^## \[|\Z)", "", body).strip()
+            body = re.sub(r"(?ms)^## \[Unreleased\]\s*.*?(?=^## \[|\Z)", "", body).strip()
             entries = os.environ.get("CHANGE_ENTRIES", "").strip()
             if not entries:
                 entries = "- No user-facing changes recorded."
