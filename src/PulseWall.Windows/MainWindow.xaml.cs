@@ -48,7 +48,7 @@ public sealed partial class MainWindow : Window
         _settings = _settingsStore.Load();
         _style = _settings.SelectedStyle;
         _displayMode = _settings.SelectedDisplayMode;
-        _activeDisplayMode = _settings.AppliedDisplayMode;
+        _activeDisplayMode = _settings.AppliedDisplayMode ?? _settings.SelectedDisplayMode;
         if (restoreWallpaperOnStartup &&
             _settings.StartWithWindows &&
             _settings.RestoreWallpaperOnStartup &&
