@@ -30,6 +30,7 @@ public sealed partial class MainWindow : Window
     private WallpaperWindow? _wallpaperWindow;
     private VisualizationStyle _style = VisualizationStyle.AuroraSpectrum;
     private WallpaperDisplayMode _displayMode = WallpaperDisplayMode.Extend;
+    private WallpaperDisplayMode _activeDisplayMode = WallpaperDisplayMode.Extend;
     private DateTimeOffset _lastRender = DateTimeOffset.UtcNow;
     private bool _isBusy;
     private bool _isClosing;
@@ -47,6 +48,16 @@ public sealed partial class MainWindow : Window
         _settings = _settingsStore.Load();
         _style = _settings.SelectedStyle;
         _displayMode = _settings.SelectedDisplayMode;
+        _activeDisplayMode = _settings.AppliedDisplayMode;
+        if (restoreWallpaperOnStartup &&
+            _settings.StartWithWindows &&
+            _settings.RestoreWallpaperOnStartup &&
+            _settings.WallpaperWasActive)
+        {
+            // Startup restoration must restore the last applied layout, not a
+            // newly selected mode that the user never committed with Apply.
+            _displayMode = _activeDisplayMode;
+        }
         DisplayModeComboBox.SelectedIndex = (int)_displayMode;
 
         RefreshDisplaySummary();
@@ -413,7 +424,7 @@ public sealed partial class MainWindow : Window
         _displayMode == WallpaperDisplayMode.SecondScreenOnly &&
         !monitors.Any(monitor => !monitor.IsPrimary);
 
-    private WallpaperTarget ResolveWallpaperTargets()
+    private WallpaperTarget ResolveWallpaperTargets(WallpaperDisplayMode mode)
     {
         var monitors = _displayTopology.GetActiveMonitors();
         if (monitors.Count == 0)
@@ -421,7 +432,7 @@ public sealed partial class MainWindow : Window
 
         _secondScreenFallback = IsSecondScreenFallback(monitors);
         var virtualBounds = _displayTopology.GetVirtualScreenBounds();
-        return WallpaperTargetResolver.Resolve(monitors, _displayMode, virtualBounds);
+        return WallpaperTargetResolver.Resolve(monitors, mode, virtualBounds);
     }
 
     private string GetDisplayTopologySignature()
@@ -453,7 +464,10 @@ public sealed partial class MainWindow : Window
     {
         try
         {
-            await SynchronizeWallpaperTargetsAsync();
+            // Display topology can change while a different mode is merely
+            // selected in the UI. Hot-plug reconciliation preserves the layout
+            // that was actually applied until the user presses Apply.
+            await SynchronizeWallpaperTargetsAsync(_activeDisplayMode);
         }
         catch (Exception exception)
         {
@@ -461,7 +475,7 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private async Task SynchronizeWallpaperTargetsAsync()
+    private async Task SynchronizeWallpaperTargetsAsync(WallpaperDisplayMode? modeOverride = null)
     {
         if (_isSyncingWallpaperTargets || _isClosing)
             return;
@@ -469,7 +483,7 @@ public sealed partial class MainWindow : Window
         _isSyncingWallpaperTargets = true;
         try
         {
-            var target = ResolveWallpaperTargets();
+            var target = ResolveWallpaperTargets(modeOverride ?? _displayMode);
             var targets = new[] { target };
             var desiredKeys = targets.Select(item => item.Key)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -531,6 +545,8 @@ public sealed partial class MainWindow : Window
             UpdatePrimaryWallpaperWindow();
             RemoveButton.IsEnabled = _wallpaperWindows.Count > 0;
             _lastAppliedDisplayTopologySignature = GetDisplayTopologySignature();
+            if (modeOverride is null)
+                _activeDisplayMode = _displayMode;
             RefreshDisplaySummary();
         }
         finally
@@ -589,6 +605,7 @@ public sealed partial class MainWindow : Window
         {
             SelectedStyle = _style,
             SelectedDisplayMode = _displayMode,
+            AppliedDisplayMode = _activeDisplayMode,
             WallpaperWasActive = wallpaperWasActive
         });
     }
