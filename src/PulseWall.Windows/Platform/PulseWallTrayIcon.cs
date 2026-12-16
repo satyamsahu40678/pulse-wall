@@ -24,7 +24,6 @@ internal sealed class PulseWallTrayIcon : IDisposable
     private const uint TpmReturnCommand = 0x0100;
     private const uint MfString = 0x00000000;
     private const uint MfSeparator = 0x00000800;
-    private const uint GwlExStyle = -20;
     private const uint MenuOpen = 1001;
     private const uint MenuExit = 1002;
 
@@ -148,7 +147,10 @@ internal sealed class PulseWallTrayIcon : IDisposable
             {
                 Size = (uint)Marshal.SizeOf<NotifyIconData>(),
                 Window = _window,
-                Id = 1
+                Id = 1,
+                Tip = string.Empty,
+                Info = string.Empty,
+                InfoTitle = string.Empty
             };
             _ = ShellNotifyIcon(NimDelete, ref data);
             _added = false;
