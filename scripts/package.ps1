@@ -56,7 +56,7 @@ foreach ($assetName in @("PulseWall.ico", "PulseWall.svg")) {
     Copy-Item -Path $sourceAsset -Destination $publishedAsset -Force
 }
 
-$publishedVersion = Join-Path $publish "VERSION.txt"
+$publishedVersion = Join-Path $publish "VERSION"
 Set-Content -Path $publishedVersion -Value $version -Encoding ASCII
 
 $readme = Join-Path $publish "README-FIRST.txt"
@@ -90,7 +90,7 @@ $stagingAssets = Join-Path $staging "Assets"
 New-Item -ItemType Directory -Force -Path $stagingAssets | Out-Null
 Copy-Item -Path $exe -Destination (Join-Path $staging "PulseWall.exe") -Force
 Copy-Item -Path $readme -Destination (Join-Path $staging "README-FIRST.txt") -Force
-Copy-Item -Path $publishedVersion -Destination (Join-Path $staging "VERSION.txt") -Force
+Copy-Item -Path $publishedVersion -Destination (Join-Path $staging "VERSION") -Force
 Copy-Item -Path (Join-Path $assets "PulseWall.ico") -Destination $stagingAssets -Force
 Copy-Item -Path (Join-Path $assets "PulseWall.svg") -Destination $stagingAssets -Force
 
