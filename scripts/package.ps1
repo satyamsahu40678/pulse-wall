@@ -25,6 +25,9 @@ if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed with exit code $LASTEXIT
 
 $exe = Join-Path $publish "PulseWall.exe"
 if (-not (Test-Path $exe)) { throw "Publish completed but PulseWall.exe was not found at $exe." }
+$assets = Join-Path $publish "Assets"
+$icon = Join-Path $assets "PulseWall.ico"
+if (-not (Test-Path $icon)) { throw "Publish completed but the PulseWall application icon was not found at $icon." }
 
 $readme = Join-Path $publish "README-FIRST.txt"
 @(
@@ -33,9 +36,9 @@ $readme = Join-Path $publish "README-FIRST.txt"
     "1. Extract this archive to a folder.",
     "2. Double-click PulseWall.exe.",
     "3. Choose Aurora Spectrum or Neon Orbit.",
-    "4. Select your Windows speaker/headphone output.",
+    "4. Choose PC screen only, Second screen only, Duplicate, or Extend.",
     "5. Click Apply as wallpaper.",
-    "6. Play music in Spotify, a browser, VLC, a game, or another app.",
+    "6. Play music in Spotify, a browser, VLC, a game, or another app. PulseWall detects active outputs automatically.",
     "",
     "To restore the normal Windows wallpaper, open PulseWall and click Remove wallpaper.",
     "Audio is processed locally. PulseWall does not record or upload your music.",
@@ -43,5 +46,9 @@ $readme = Join-Path $publish "README-FIRST.txt"
     "This is an early Windows build. Windows SmartScreen may show a warning because the app is unsigned."
 ) | Set-Content -Path $readme -Encoding UTF8
 
-Compress-Archive -Path $exe, $readme -DestinationPath $archive -CompressionLevel Optimal
-Write-Host "Package ready: $archive"
+# Keep a directly runnable EXE for rapid test cycles, alongside the portable ZIP.
+Copy-Item -Path $exe -Destination (Join-Path $artifactDir "PulseWall.exe") -Force
+$packageItems = @($exe, $readme, $assets)
+Compress-Archive -Path $packageItems -DestinationPath $archive -CompressionLevel Optimal
+Write-Host "Portable EXE ready: $(Join-Path $artifactDir 'PulseWall.exe')"
+Write-Host "Portable archive ready: $archive"

@@ -25,15 +25,19 @@ Both share the same local audio engine. Spotify, browsers, VLC, games, and other
 - One shared Explorer-attached wallpaper surface for all modes. Duplicate repeats the composition inside each monitor region; Extend draws one continuous composition across the virtual desktop. Choosing a mode only changes the pending selection; click Apply as wallpaper to commit it. Windows display topology is never changed.
 - Persistent settings for visualizer, wallpaper screen placement, and startup preferences.
 - Optional launch-at-sign-in and restore-last-wallpaper behaviour.
-- Self-contained win-x64 single-file EXE publishing and a `make package` target.
+- Self-contained win-x64 single-file EXE publishing, a portable ZIP, and a per-user Windows installer with Start Menu integration and uninstall support.
+- Branded PulseWall icon, native Windows title bar styling, and standard OS resize/caption controls.
 
 ## Get the Windows EXE
 
-GitHub Actions builds the Windows x64 executable after the solution builds and tests pass. Download the **PulseWall-Windows-x64** artifact from the latest successful run:
+GitHub Actions builds and tests the solution before publishing two Windows x64 downloads:
+
+- **PulseWall-Windows-x64** — a directly runnable `PulseWall.exe` for quick testing, plus a portable ZIP containing the EXE, readme, and branding assets.
+- **PulseWall-Installer-Windows-x64** — `PulseWall-Setup-win-x64.exe`, a per-user installer that creates a Start Menu shortcut, optionally creates a desktop shortcut, registers PulseWall in Windows Installed Apps, and provides a normal uninstaller.
 
 [GitHub Actions](https://github.com/satyamsahu40678/pulse-wall/actions)
 
-The archive contains `PulseWall.exe` and `README-FIRST.txt`. WinUI may extract native dependencies to a temporary folder during first launch.
+The installer does not require administrator privileges. WinUI may extract native dependencies to a temporary folder during first launch.
 
 ## Build the package yourself
 

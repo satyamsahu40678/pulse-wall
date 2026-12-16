@@ -4,6 +4,8 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Windowing;
+using WinRT.Interop;
 using PulseWall.Audio;
 using PulseWall.Visualization;
 using PulseWall.Windows.Platform;
@@ -43,7 +45,8 @@ public sealed partial class MainWindow : Window
     public MainWindow(bool restoreWallpaperOnStartup = false)
     {
         InitializeComponent();
-        Title = "PulseWall — Audio-Reactive Wallpaper";
+        Title = "PulseWall";
+        ConfigureNativeWindowChrome();
 
         _settings = _settingsStore.Load();
         _style = _settings.SelectedStyle;
@@ -95,6 +98,46 @@ public sealed partial class MainWindow : Window
             _settings.WallpaperWasActive)
         {
             DispatcherQueue.TryEnqueue(() => _ = ApplyWallpaperAsync());
+        }
+    }
+
+    private void ConfigureNativeWindowChrome()
+    {
+        // Retain the native Windows frame, resize border and caption controls.
+        // Only the title-bar palette and application icon are customized.
+        var hwnd = WindowNative.GetWindowHandle(this);
+        var windowId = Win32Interop.GetWindowIdFromWindow(hwnd);
+        var appWindow = AppWindow.GetFromWindowId(windowId);
+        appWindow.Title = "PulseWall";
+
+        var titleBar = appWindow.TitleBar;
+        var chrome = Color.FromArgb(255, 7, 11, 20);
+        var activeText = Color.FromArgb(255, 244, 248, 255);
+        titleBar.ExtendsContentIntoTitleBar = false;
+        titleBar.BackgroundColor = chrome;
+        titleBar.ForegroundColor = activeText;
+        titleBar.ButtonBackgroundColor = chrome;
+        titleBar.ButtonForegroundColor = activeText;
+        titleBar.ButtonHoverBackgroundColor = Color.FromArgb(255, 30, 48, 71);
+        titleBar.ButtonHoverForegroundColor = activeText;
+        titleBar.ButtonPressedBackgroundColor = Color.FromArgb(255, 48, 65, 94);
+        titleBar.ButtonPressedForegroundColor = activeText;
+        titleBar.InactiveBackgroundColor = Color.FromArgb(255, 12, 18, 30);
+        titleBar.InactiveForegroundColor = Color.FromArgb(255, 139, 156, 178);
+        titleBar.ButtonInactiveBackgroundColor = Color.FromArgb(255, 12, 18, 30);
+        titleBar.ButtonInactiveForegroundColor = Color.FromArgb(255, 139, 156, 178);
+
+        var iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "PulseWall.ico");
+        if (File.Exists(iconPath))
+        {
+            try
+            {
+                appWindow.SetIcon(iconPath);
+            }
+            catch
+            {
+                // The executable's embedded icon remains available as a fallback.
+            }
         }
     }
 
