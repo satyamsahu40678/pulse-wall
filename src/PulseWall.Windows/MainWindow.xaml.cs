@@ -249,7 +249,7 @@ public sealed partial class MainWindow : Window
         try
         {
             await StartCaptureAsync();
-            await SynchronizeWallpaperTargetsAsync();
+            await SynchronizeWallpaperTargetsAsync(_displayMode);
 
             RemoveButton.IsEnabled = _wallpaperWindows.Count > 0;
             SaveCurrentPreferences(wallpaperWasActive: _wallpaperWindows.Count > 0);
@@ -478,7 +478,7 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private async Task SynchronizeWallpaperTargetsAsync(WallpaperDisplayMode? modeOverride = null)
+    private async Task SynchronizeWallpaperTargetsAsync(WallpaperDisplayMode mode)
     {
         if (_isSyncingWallpaperTargets || _isClosing)
             return;
@@ -486,7 +486,7 @@ public sealed partial class MainWindow : Window
         _isSyncingWallpaperTargets = true;
         try
         {
-            var resolvedTarget = ResolveWallpaperTargets(modeOverride ?? _displayMode);
+            var resolvedTarget = ResolveWallpaperTargets(mode);
             var targets = new[] { resolvedTarget };
             var desiredKeys = targets.Select(item => item.Key)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -548,8 +548,7 @@ public sealed partial class MainWindow : Window
             UpdatePrimaryWallpaperWindow();
             RemoveButton.IsEnabled = _wallpaperWindows.Count > 0;
             _lastAppliedDisplayTopologySignature = GetDisplayTopologySignature();
-            if (modeOverride is null)
-                _activeDisplayMode = _displayMode;
+            _activeDisplayMode = mode;
             RefreshDisplaySummary();
         }
         finally
