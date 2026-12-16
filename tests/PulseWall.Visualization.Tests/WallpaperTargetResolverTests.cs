@@ -14,85 +14,59 @@ public sealed class WallpaperTargetResolverTests
         new(0, -180, 4480, 1440);
 
     [Fact]
-    public void PcScreenOnlyCreatesOnlyThePrimarySurface()
+    public void PcScreenOnlyUsesOnePrimaryMonitorSizedSurface()
     {
-        var targets = WallpaperTargetResolver.Resolve(
+        var target = WallpaperTargetResolver.Resolve(
             new[] { Primary, Secondary },
             WallpaperDisplayMode.PcScreenOnly,
             VirtualBounds);
 
-        var target = Assert.Single(targets);
         Assert.Equal("single", target.Key);
         Assert.Equal(Primary.Bounds, target.Bounds);
-        Assert.Equal(Primary.Bounds, target.RenderBounds);
-        Assert.False(target.IsExtended);
+        Assert.Equal(WallpaperDisplayMode.PcScreenOnly, target.Mode);
+        Assert.Equal(2, target.Monitors.Count);
     }
 
     [Fact]
-    public void SecondScreenOnlyTargetsTheSecondaryMonitor()
+    public void SecondScreenOnlyUsesOneSecondaryMonitorSizedSurface()
     {
-        var targets = WallpaperTargetResolver.Resolve(
+        var target = WallpaperTargetResolver.Resolve(
             new[] { Primary, Secondary },
             WallpaperDisplayMode.SecondScreenOnly,
             VirtualBounds);
 
-        var target = Assert.Single(targets);
+        Assert.Equal("single", target.Key);
         Assert.Equal(Secondary.Bounds, target.Bounds);
-        Assert.Equal(Secondary.Bounds, target.RenderBounds);
-        Assert.False(target.IsExtended);
+        Assert.Equal(WallpaperDisplayMode.SecondScreenOnly, target.Mode);
     }
 
     [Fact]
     public void SecondScreenOnlyFallsBackToPrimaryWhenNoSecondaryExists()
     {
-        var targets = WallpaperTargetResolver.Resolve(
+        var target = WallpaperTargetResolver.Resolve(
             new[] { Primary },
             WallpaperDisplayMode.SecondScreenOnly,
             Primary.Bounds);
 
-        var target = Assert.Single(targets);
         Assert.Equal(Primary.Bounds, target.Bounds);
-        Assert.Equal(Primary.Bounds, target.RenderBounds);
     }
 
-    [Fact]
-    public void DuplicateCreatesOneIndependentFullCompositionPerMonitor()
+    [Theory]
+    [InlineData(WallpaperDisplayMode.Duplicate)]
+    [InlineData(WallpaperDisplayMode.Extend)]
+    public void DuplicateAndExtendUseOneVirtualDesktopSizedSurface(WallpaperDisplayMode mode)
     {
-        var targets = WallpaperTargetResolver.Resolve(
+        var target = WallpaperTargetResolver.Resolve(
             new[] { Secondary, Primary },
-            WallpaperDisplayMode.Duplicate,
+            mode,
             VirtualBounds);
 
-        Assert.Equal(2, targets.Count);
-        Assert.Equal(new[] { Primary.Bounds, Secondary.Bounds }, targets
-            .OrderBy(target => target.Key, StringComparer.OrdinalIgnoreCase)
-            .Select(target => target.Bounds));
-
-        Assert.All(targets, target =>
-        {
-            Assert.Equal(target.Bounds, target.RenderBounds);
-            Assert.False(target.IsExtended);
-        });
-        Assert.Equal(2, targets.Select(target => target.Key)
-            .Distinct(StringComparer.OrdinalIgnoreCase).Count());
-    }
-
-    [Fact]
-    public void ExtendCreatesPerMonitorSurfacesInOneSharedVirtualCoordinateSpace()
-    {
-        var targets = WallpaperTargetResolver.Resolve(
-            new[] { Primary, Secondary },
-            WallpaperDisplayMode.Extend,
-            VirtualBounds);
-
-        Assert.Equal(2, targets.Count);
-        Assert.Contains(targets, target => target.Bounds == Primary.Bounds);
-        Assert.Contains(targets, target => target.Bounds == Secondary.Bounds);
-        Assert.All(targets, target =>
-        {
-            Assert.Equal(VirtualBounds, target.RenderBounds);
-            Assert.True(target.IsExtended);
-        });
+        Assert.Equal("single", target.Key);
+        Assert.Equal(VirtualBounds, target.Bounds);
+        Assert.Equal(mode, target.Mode);
+        Assert.Equal(2, target.Monitors.Count);
+        Assert.Contains(target.Monitors, monitor => monitor.IsPrimary);
+        Assert.Contains(target.Monitors, monitor => !monitor.IsPrimary);
     }
 
     [Fact]
