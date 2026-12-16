@@ -164,6 +164,7 @@ public sealed partial class WallpaperWindow : Window
 
         try
         {
+            var clearCanvas = true;
             foreach (var monitor in _monitors)
             {
                 var offsetX = (monitor.Bounds.X - _targetBounds.X) * scaleX;
@@ -178,7 +179,10 @@ public sealed partial class WallpaperWindow : Window
                     snapshot,
                     _style,
                     monitor.Bounds.Width,
-                    monitor.Bounds.Height);
+                    monitor.Bounds.Height,
+                    clearCanvas);
+
+                clearCanvas = false;
             }
         }
         finally
