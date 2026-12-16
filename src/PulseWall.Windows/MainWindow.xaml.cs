@@ -486,8 +486,8 @@ public sealed partial class MainWindow : Window
         _isSyncingWallpaperTargets = true;
         try
         {
-            var target = ResolveWallpaperTargets(modeOverride ?? _displayMode);
-            var targets = new[] { target };
+            var resolvedTarget = ResolveWallpaperTargets(modeOverride ?? _displayMode);
+            var targets = new[] { resolvedTarget };
             var desiredKeys = targets.Select(item => item.Key)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
