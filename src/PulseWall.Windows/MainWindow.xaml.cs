@@ -36,6 +36,7 @@ public sealed partial class MainWindow : Window
     private bool _isInitializing = true;
     private bool _isSyncingWallpaperTargets;
     private bool _secondScreenFallback;
+    private string? _lastAppliedDisplayTopologySignature;
     private DateTimeOffset _captureStartedAtUtc = DateTimeOffset.MinValue;
 
     public MainWindow(bool restoreWallpaperOnStartup = false)
@@ -67,8 +68,11 @@ public sealed partial class MainWindow : Window
         _displayRefreshTimer.IsRepeating = true;
         _displayRefreshTimer.Tick += (_, _) =>
         {
-            if (!_isClosing && !_isBusy && !_isSyncingWallpaperTargets && _wallpaperWindows.Count > 0)
+            if (!_isClosing && !_isBusy && !_isSyncingWallpaperTargets &&
+                _wallpaperWindows.Count > 0 && HasDisplayTopologyChanged())
+            {
                 _ = SynchronizeWallpaperTargetsFromTimerAsync();
+            }
         };
         _displayRefreshTimer.Start();
 
@@ -389,10 +393,10 @@ public sealed partial class MainWindow : Window
 
         _displayMode = (WallpaperDisplayMode)DisplayModeComboBox.SelectedIndex;
         SaveSettings(_settings with { SelectedDisplayMode = _displayMode });
-        SignalHint.Text = $"{DisplayModeLabel(_displayMode)} controls wallpaper placement only; Windows display settings stay unchanged.";
+        SignalHint.Text = $"{DisplayModeLabel(_displayMode)} selected. Click Apply as wallpaper to change the active layout; Windows display settings stay unchanged.";
 
-        if (_wallpaperWindows.Count > 0)
-            _ = SynchronizeWallpaperTargetsFromTimerAsync();
+        // Selection is a pending preference. The running desktop wallpaper
+        // changes only when Apply as wallpaper is pressed.
     }
 
     private static string DisplayModeLabel(WallpaperDisplayMode mode) =>
@@ -409,7 +413,7 @@ public sealed partial class MainWindow : Window
         _displayMode == WallpaperDisplayMode.SecondScreenOnly &&
         !monitors.Any(monitor => !monitor.IsPrimary);
 
-    private IReadOnlyList<WallpaperTarget> ResolveWallpaperTargets()
+    private WallpaperTarget ResolveWallpaperTargets()
     {
         var monitors = _displayTopology.GetActiveMonitors();
         if (monitors.Count == 0)
@@ -418,6 +422,31 @@ public sealed partial class MainWindow : Window
         _secondScreenFallback = IsSecondScreenFallback(monitors);
         var virtualBounds = _displayTopology.GetVirtualScreenBounds();
         return WallpaperTargetResolver.Resolve(monitors, _displayMode, virtualBounds);
+    }
+
+    private string GetDisplayTopologySignature()
+    {
+        var monitors = _displayTopology.GetActiveMonitors();
+        return string.Join("|", monitors
+            .OrderBy(monitor => monitor.DeviceName, StringComparer.OrdinalIgnoreCase)
+            .Select(monitor =>
+                $"{monitor.DeviceName}:{monitor.Bounds.X},{monitor.Bounds.Y}," +
+                $"{monitor.Bounds.Width}x{monitor.Bounds.Height}:{monitor.IsPrimary}"));
+    }
+
+    private bool HasDisplayTopologyChanged()
+    {
+        try
+        {
+            return !string.Equals(
+                _lastAppliedDisplayTopologySignature,
+                GetDisplayTopologySignature(),
+                StringComparison.Ordinal);
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private async Task SynchronizeWallpaperTargetsFromTimerAsync()
@@ -440,8 +469,9 @@ public sealed partial class MainWindow : Window
         _isSyncingWallpaperTargets = true;
         try
         {
-            var targets = ResolveWallpaperTargets();
-            var desiredKeys = targets.Select(target => target.Key)
+            var target = ResolveWallpaperTargets();
+            var targets = new[] { target };
+            var desiredKeys = targets.Select(item => item.Key)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
             foreach (var stale in _wallpaperWindows.Keys
@@ -458,10 +488,10 @@ public sealed partial class MainWindow : Window
                 if (_wallpaperWindows.TryGetValue(target.Key, out var existing))
                 {
                     existing.SetStyle(_style);
-                    if (!existing.SetTargetBounds(
+                    if (!existing.SetTargetLayout(
                             target.Bounds,
-                            target.RenderBounds,
-                            target.IsExtended,
+                            target.Mode,
+                            target.Monitors,
                             out var attachError))
                         throw new InvalidOperationException(attachError);
                     continue;
@@ -471,8 +501,8 @@ public sealed partial class MainWindow : Window
                     _visualizer,
                     _style,
                     target.Bounds,
-                    target.RenderBounds,
-                    target.IsExtended);
+                    target.Mode,
+                    target.Monitors);
                 wallpaper.Activate();
                 try
                 {
@@ -500,6 +530,7 @@ public sealed partial class MainWindow : Window
 
             UpdatePrimaryWallpaperWindow();
             RemoveButton.IsEnabled = _wallpaperWindows.Count > 0;
+            _lastAppliedDisplayTopologySignature = GetDisplayTopologySignature();
             RefreshDisplaySummary();
         }
         finally
