@@ -18,9 +18,28 @@
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
             <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
-                <Border Width="40" Height="40" CornerRadius="13" Background="#14283B">
-                    <TextBlock Text="P" Foreground="#72ECED" FontSize="23" FontWeight="Bold"
-                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                <Border Width="42" Height="42" CornerRadius="13" Background="#07101F"
+                        BorderBrush="#324D8F" BorderThickness="1">
+                    <Grid>
+                        <StackPanel Orientation="Horizontal" Spacing="3"
+                                    HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <Border Width="4" Height="12" Background="#E95BFF" CornerRadius="2"/>
+                            <Border Width="4" Height="20" Background="#B15CFF" CornerRadius="2"/>
+                            <Border Width="4" Height="27" Background="#716DFF" CornerRadius="2"/>
+                            <Border Width="4" Height="22" Background="#388EFF" CornerRadius="2"/>
+                            <Border Width="4" Height="15" Background="#16D8F2" CornerRadius="2"/>
+                        </StackPanel>
+                        <Path Data="M 4,24 C 11,35 28,35 38,18 C 40,14 39,11 34,10"
+                              StrokeThickness="2.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round">
+                            <Path.Stroke>
+                                <LinearGradientBrush StartPoint="0,1" EndPoint="1,0">
+                                    <GradientStop Color="#E83DFF" Offset="0"/>
+                                    <GradientStop Color="#8B5CF6" Offset="0.5"/>
+                                    <GradientStop Color="#00E5FF" Offset="1"/>
+                                </LinearGradientBrush>
+                            </Path.Stroke>
+                        </Path>
+                    </Grid>
                 </Border>
                 <StackPanel Spacing="1">
                     <TextBlock Text="PULSEWALL" Foreground="#F4F8FF" FontSize="20"
@@ -39,6 +58,7 @@
                 </StackPanel>
             </Border>
         </Grid>
+        <Border Grid.Row="0" VerticalAlignment="Bottom" Height="1" Background="#24384D"/>
 
         <Grid Grid.Row="1" ColumnSpacing="20">
             <Grid.ColumnDefinitions>
