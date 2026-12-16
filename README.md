@@ -24,7 +24,8 @@ Both share the same local audio engine. Spotify, browsers, VLC, games, and other
 - Automatic fallback to the PC screen when the selected second screen disconnects.
 - One shared Explorer-attached wallpaper surface for all modes. Duplicate repeats the composition inside each monitor region; Extend draws one continuous composition across the virtual desktop. Choosing a mode only changes the pending selection; click Apply as wallpaper to commit it. Windows display topology is never changed.
 - Persistent settings for visualizer, wallpaper screen placement, and startup preferences.
-- Closing the control window hides PulseWall to the Windows notification area; the desktop wallpaper, render loop, and audio capture keep running until the user chooses Exit PulseWall from the tray menu.\n- Optional launch-at-sign-in and restore-last-wallpaper behaviour.
+- Closing the control window hides PulseWall to the Windows notification area; the desktop wallpaper, render loop, and audio capture keep running until the user chooses Exit PulseWall from the tray menu.
+- Optional launch-at-sign-in and restore-last-wallpaper behaviour.
 - Self-contained win-x64 single-file EXE publishing and a versioned portable ZIP for rapid testing.
 - A separate release pipeline builds a per-user Windows installer, creates a GitHub Release, and attaches the installer and portable downloads.
 - One root `VERSION` file drives assembly metadata, package names, the installed `VERSION`, and installer metadata.
