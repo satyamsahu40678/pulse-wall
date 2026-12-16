@@ -25,15 +25,24 @@ Both share the same local audio engine. Spotify, browsers, VLC, games, and other
 - One shared Explorer-attached wallpaper surface for all modes. Duplicate repeats the composition inside each monitor region; Extend draws one continuous composition across the virtual desktop. Choosing a mode only changes the pending selection; click Apply as wallpaper to commit it. Windows display topology is never changed.
 - Persistent settings for visualizer, wallpaper screen placement, and startup preferences.
 - Optional launch-at-sign-in and restore-last-wallpaper behaviour.
-- Self-contained win-x64 single-file EXE publishing and a `make package` target.
+- Self-contained win-x64 single-file EXE publishing and a versioned portable ZIP for rapid testing.
+- A separate release pipeline builds a per-user Windows installer, creates a GitHub Release, and attaches the installer and portable downloads.
+- One root `VERSION` file drives assembly metadata, package names, the installed `VERSION`, and installer metadata.
+- Branded PulseWall icon, native Windows title bar styling, and standard OS resize/caption controls.
 
 ## Get the Windows EXE
 
-GitHub Actions builds the Windows x64 executable after the solution builds and tests pass. Download the **PulseWall-Windows-x64** artifact from the latest successful run:
+Every push and pull request runs the standard CI build and tests. CI then publishes only the quick-test executable and portable ZIP as the **PulseWall-Windows-x64** workflow artifact.
 
-[GitHub Actions](https://github.com/satyamsahu40678/pulse-wall/actions)
+Installer creation is kept out of normal CI. To publish a proper Windows application release, run the separate **Release** workflow and choose a patch, minor, or major version bump. It updates the root `VERSION` file, commits the version change, creates a matching `vX.Y.Z` tag, builds the installer, and publishes a GitHub Release containing:
 
-The archive contains `PulseWall.exe` and `README-FIRST.txt`. WinUI may extract native dependencies to a temporary folder during first launch.
+- `PulseWall-win-x64-vX.Y.Z.exe` — standalone executable for quick testing.
+- `PulseWall-win-x64-vX.Y.Z.zip` — portable folder with the executable, logo assets, readme, and `VERSION`.
+- `PulseWall-Setup-win-x64-vX.Y.Z.exe` — per-user installer with Start Menu shortcut, optional desktop shortcut, Installed Apps registration, and an uninstaller.
+
+[Latest GitHub Releases](https://github.com/satyamsahu40678/pulse-wall/releases) · [GitHub Actions](https://github.com/satyamsahu40678/pulse-wall/actions) · [Release changelog](CHANGES.md)
+
+The installer does not require administrator privileges. It installs `VERSION` beside the executable. WinUI may extract native dependencies to a temporary folder during first launch.
 
 ## Build the package yourself
 
@@ -49,7 +58,7 @@ Or:
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1
 ```
 
-Output: `artifacts/PulseWall-win-x64.zip`.
+The package script reads the root `VERSION` file. Outputs include `artifacts/PulseWall.exe`, a versioned EXE, and a versioned portable ZIP. The installer is produced only by the Release workflow.
 
 ## Use it
 

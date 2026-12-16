@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="frame" x1="52" y1="76" x2="464" y2="442" gradientUnits="userSpaceOnUse"><stop stop-color="#D946EF"/><stop offset=".48" stop-color="#4F78FF"/><stop offset="1" stop-color="#05D9F5"/></linearGradient>
+    <linearGradient id="bars" x1="112" y1="130" x2="400" y2="390" gradientUnits="userSpaceOnUse"><stop stop-color="#F04CFF"/><stop offset=".48" stop-color="#8B5CF6"/><stop offset="1" stop-color="#11DDF4"/></linearGradient>
+    <linearGradient id="orbit" x1="64" y1="330" x2="458" y2="210" gradientUnits="userSpaceOnUse"><stop stop-color="#E83DFF"/><stop offset=".48" stop-color="#A65BFF"/><stop offset="1" stop-color="#00E5FF"/></linearGradient>
+    <filter id="glow" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="12" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+  </defs>
+  <rect x="24" y="24" width="464" height="464" rx="112" fill="#07101F"/>
+  <rect x="31" y="31" width="450" height="450" rx="105" fill="none" stroke="url(#frame)" stroke-width="13" filter="url(#glow)"/>
+  <g fill="url(#bars)" filter="url(#glow)">
+    <rect x="104" y="260" width="31" height="112" rx="15"/><rect x="151" y="212" width="31" height="160" rx="15"/>
+    <rect x="198" y="155" width="31" height="217" rx="15"/><rect x="245" y="112" width="31" height="260" rx="15"/>
+    <rect x="292" y="171" width="31" height="201" rx="15"/><rect x="339" y="222" width="31" height="150" rx="15"/>
+    <rect x="386" y="274" width="25" height="98" rx="12"/>
+  </g>
+  <path d="M74 326 C143 428 278 416 394 312 C432 278 446 248 430 226 C415 206 383 206 349 223" fill="none" stroke="url(#orbit)" stroke-width="19" stroke-linecap="round" filter="url(#glow)"/>
+  <path d="M74 326 C143 428 278 416 394 312 C432 278 446 248 430 226 C415 206 383 206 349 223" fill="none" stroke="#EAFBFF" stroke-opacity=".68" stroke-width="4" stroke-linecap="round"/>
+</svg>

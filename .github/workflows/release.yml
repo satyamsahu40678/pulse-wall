@@ -1,0 +1,192 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Semantic version increment for the next release
+        required: true
+        type: choice
+        default: patch
+        options:
+          - patch
+          - minor
+          - major
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pulsewall-release
+  cancel-in-progress: false
+
+jobs:
+  prepare-release:
+    name: Prepare release version and tag
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Calculate and publish version tag
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          current="$(tr -d '[:space:]' < VERSION)"
+          if [[ ! "$current" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            echo "VERSION must contain stable semantic version MAJOR.MINOR.PATCH. Found: $current" >&2
+            exit 1
+          fi
+
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            if [[ "${GITHUB_REF_NAME}" != "main" ]]; then
+              echo "Run the Release workflow from the main branch so the version commit is based on main." >&2
+              exit 1
+            fi
+
+            major="${BASH_REMATCH[1]}"
+            minor="${BASH_REMATCH[2]}"
+            patch="${BASH_REMATCH[3]}"
+            case "${{ inputs.bump }}" in
+              major) major=$((major + 1)); minor=0; patch=0 ;;
+              minor) minor=$((minor + 1)); patch=0 ;;
+              patch) patch=$((patch + 1)) ;;
+              *) echo "Unsupported version bump." >&2; exit 1 ;;
+            esac
+            version="$major.$minor.$patch"
+            tag="v$version"
+
+            echo "$version" > VERSION
+
+            previous_tag="$(git describe --tags --abbrev=0 2>/dev/null || true)"
+            if [[ -n "$previous_tag" ]]; then
+              change_range="$previous_tag..HEAD"
+            else
+              change_range="HEAD"
+            fi
+            change_entries="$(git log "$change_range" --no-merges --pretty=format:'- %s (%h)' | grep -Ev '^- chore\(release\):' || true)"
+            export RELEASE_VERSION="$version"
+            export RELEASE_DATE="$(date -u +%Y-%m-%d)"
+            export CHANGE_ENTRIES="$change_entries"
+            python - <<'PY'
+            import os
+            import re
+            from pathlib import Path
+
+            path = Path("CHANGES.md")
+            current = path.read_text(encoding="utf-8")
+            title = "# PulseWall Changes"
+            body = current.split("\n", 1)[1] if current.startswith(title) else current
+            body = re.sub(r"(?ms)^## \[Unreleased\]\s*.*?(?=^## \[|\Z)", "", body).strip()
+            entries = os.environ.get("CHANGE_ENTRIES", "").strip()
+            if not entries:
+                entries = "- No user-facing changes recorded."
+            section = f"## [{os.environ['RELEASE_VERSION']}] - {os.environ['RELEASE_DATE']}\n\n{entries}"
+            path.write_text(
+                f"{title}\n\n## [Unreleased]\n\n_No unreleased changes yet._\n\n"
+                f"{section}\n\n{body}\n",
+                encoding="utf-8",
+            )
+            PY
+
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add VERSION CHANGES.md
+            git commit -m "chore(release): $tag"
+            git tag -a "$tag" -m "PulseWall $tag"
+            git push origin HEAD:main
+            git push origin "$tag"
+          else
+            tag="${GITHUB_REF_NAME}"
+            version="${tag#v}"
+            if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "Tag must be vMAJOR.MINOR.PATCH. Found: $tag" >&2
+              exit 1
+            fi
+            if [[ "$current" != "$version" ]]; then
+              echo "Tag $tag does not match VERSION file $current." >&2
+              exit 1
+            fi
+            if ! grep -Fq "## [$version]" CHANGES.md; then
+              echo "CHANGES.md has no section for $version. Use workflow_dispatch to create releases so the changelog is updated before tagging." >&2
+              exit 1
+            fi
+          fi
+
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Preparing PulseWall $tag"
+
+  build-and-release:
+    name: Build installer and publish GitHub Release
+    runs-on: windows-latest
+    needs: prepare-release
+    steps:
+      - name: Check out tagged source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare-release.outputs.tag }}
+          fetch-depth: 0
+
+      - name: Verify release version
+        shell: pwsh
+        run: |
+          $version = (Get-Content VERSION -Raw).Trim()
+          if ($version -ne "${{ needs.prepare-release.outputs.version }}") {
+            throw "VERSION file ($version) does not match release tag."
+          }
+
+      - name: Install .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore
+        run: dotnet restore PulseWall.sln
+
+      - name: Build
+        run: dotnet build PulseWall.sln --configuration Release --no-restore
+
+      - name: Test
+        run: dotnet test PulseWall.sln --configuration Release --no-build --logger "console;verbosity=normal"
+
+      - name: Publish portable executable and ZIP
+        shell: pwsh
+        run: ./scripts/package.ps1
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup --yes --no-progress
+
+      - name: Build versioned Windows installer
+        shell: pwsh
+        run: |
+          $compiler = Join-Path "${env:ProgramFiles(x86)}" "Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $compiler)) {
+            $compiler = Join-Path "${env:ProgramFiles}" "Inno Setup 6\ISCC.exe"
+          }
+          if (-not (Test-Path $compiler)) { throw "Inno Setup compiler (ISCC.exe) was not found after installation." }
+          & $compiler "/DAppVersion=${{ needs.prepare-release.outputs.version }}" "installer\PulseWall.iss"
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE." }
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.prepare-release.outputs.tag }}
+          name: PulseWall ${{ needs.prepare-release.outputs.tag }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            artifacts/PulseWall-win-x64-v${{ needs.prepare-release.outputs.version }}.exe
+            artifacts/PulseWall-win-x64-v${{ needs.prepare-release.outputs.version }}.zip
+            artifacts/PulseWall-Setup-win-x64-v${{ needs.prepare-release.outputs.version }}.exe

@@ -11,9 +11,13 @@
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <RootNamespace>PulseWall.Windows</RootNamespace>
     <AssemblyName>PulseWall</AssemblyName>
+    <Product>PulseWall — Audio-Reactive Live Wallpaper</Product>
+    <ApplicationIcon>Assets\PulseWall.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
   <ItemGroup>
+    <None Update="Assets\PulseWall.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Update="Assets\PulseWall.svg" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <PackageReference Include="Microsoft.WindowsAppSDK" />
     <PackageReference Include="Microsoft.Graphics.Win2D" />
     <ProjectReference Include="..\PulseWall.Audio\PulseWall.Audio.csproj" />
