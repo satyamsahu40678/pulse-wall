@@ -41,6 +41,9 @@ public sealed partial class MainWindow : Window
     private bool _secondScreenFallback;
     private string? _lastAppliedDisplayTopologySignature;
     private DateTimeOffset _captureStartedAtUtc = DateTimeOffset.MinValue;
+    private AppWindow? _appWindow;
+    private PulseWallTrayIcon? _trayIcon;
+    private bool _allowClose;
 
     public MainWindow(bool restoreWallpaperOnStartup = false)
     {
@@ -108,7 +111,10 @@ public sealed partial class MainWindow : Window
         var hwnd = WindowNative.GetWindowHandle(this);
         var windowId = Win32Interop.GetWindowIdFromWindow(hwnd);
         var appWindow = AppWindow.GetFromWindowId(windowId);
+        _appWindow = appWindow;
         appWindow.Title = "PulseWall";
+        appWindow.Closing += AppWindow_Closing;
+        _trayIcon = new PulseWallTrayIcon(hwnd, ShowControlWindow, ExitFromTray);
 
         var titleBar = appWindow.TitleBar;
         var chrome = Color.FromArgb(255, 7, 11, 20);
@@ -139,6 +145,37 @@ public sealed partial class MainWindow : Window
                 // The executable's embedded icon remains available as a fallback.
             }
         }
+    }
+
+    private void AppWindow_Closing(AppWindow sender, AppWindowClosingEventArgs args)
+    {
+        // The desktop surface and audio engine belong to this background
+        // process. Closing the control window must not destroy either one.
+        if (_allowClose)
+            return;
+
+        args.Cancel = true;
+        sender.Hide();
+    }
+
+    private void ShowControlWindow()
+    {
+        if (_isClosing)
+            return;
+
+        _appWindow?.Show();
+        Activate();
+    }
+
+    private void ExitFromTray()
+    {
+        if (_isClosing)
+            return;
+
+        _allowClose = true;
+        _trayIcon?.Dispose();
+        _trayIcon = null;
+        Close();
     }
 
     private void RefreshDisplaySummary()
@@ -684,6 +721,8 @@ public sealed partial class MainWindow : Window
             return;
 
         _isClosing = true;
+        _trayIcon?.Dispose();
+        _trayIcon = null;
         _renderTimer.Stop();
         _displayRefreshTimer.Stop();
         foreach (var wallpaper in _wallpaperWindows.Values.ToArray())
