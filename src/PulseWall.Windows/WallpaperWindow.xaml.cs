@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml;
 using PulseWall.Visualization;
 using PulseWall.Windows.Platform;
 using PulseWall.Windows.Rendering;
+using System.Numerics;
 
 namespace PulseWall.Windows;
 
@@ -17,16 +18,22 @@ public sealed partial class WallpaperWindow : Window
         new(TaskCreationOptions.RunContinuationsAsynchronously);
     private VisualizationStyle _style;
     private DisplayBounds _targetBounds;
+    private WallpaperDisplayMode _displayMode;
+    private IReadOnlyList<DisplayMonitor> _monitors;
     private DateTimeOffset _lastHostCheck = DateTimeOffset.MinValue;
 
     public WallpaperWindow(
         AudioVisualizationEngine visualizer,
         VisualizationStyle style,
-        DisplayBounds targetBounds)
+        DisplayBounds targetBounds,
+        WallpaperDisplayMode displayMode,
+        IReadOnlyList<DisplayMonitor> monitors)
     {
         _visualizer = visualizer ?? throw new ArgumentNullException(nameof(visualizer));
         _style = style;
         _targetBounds = targetBounds;
+        _displayMode = displayMode;
+        _monitors = monitors?.ToArray() ?? throw new ArgumentNullException(nameof(monitors));
 
         InitializeComponent();
         Title = "PulseWall Desktop Wallpaper";
@@ -77,13 +84,23 @@ public sealed partial class WallpaperWindow : Window
         WallpaperCanvas.Invalidate();
     }
 
-    public bool SetTargetBounds(DisplayBounds targetBounds, out string error)
+    public bool SetTargetLayout(
+        DisplayBounds targetBounds,
+        WallpaperDisplayMode displayMode,
+        IReadOnlyList<DisplayMonitor> monitors,
+        out string error)
     {
-        if (_targetBounds == targetBounds)
+        var layoutChanged = _targetBounds != targetBounds ||
+                            _displayMode != displayMode ||
+                            !_monitors.SequenceEqual(monitors);
+        if (!layoutChanged)
             return EnsureAttached(out error);
 
         _targetBounds = targetBounds;
+        _displayMode = displayMode;
+        _monitors = monitors.ToArray();
         _desktopHost.SetTargetBounds(targetBounds);
+
         var attached = EnsureAttached(out error);
         WallpaperCanvas.Invalidate();
         return attached;
@@ -129,6 +146,48 @@ public sealed partial class WallpaperWindow : Window
         if (width < 2f || height < 2f)
             return;
 
-        WallpaperRenderer.Draw(args.DrawingSession, _visualizer.GetSnapshot(), _style, width, height);
+        var snapshot = _visualizer.GetSnapshot();
+        if (_displayMode != WallpaperDisplayMode.Duplicate)
+        {
+            // Extend is one composition across the full virtual desktop.
+            // PC-only and second-only are monitor-sized single surfaces.
+            WallpaperRenderer.Draw(args.DrawingSession, snapshot, _style, width, height);
+            return;
+        }
+
+        // Duplicate repeats the same design once inside every physical monitor
+        // rectangle, all painted by this single desktop HWND. The layout is
+        // independent of Explorer's per-monitor WorkerW implementation.
+        var scaleX = width / Math.Max(1f, _targetBounds.Width);
+        var scaleY = height / Math.Max(1f, _targetBounds.Height);
+        var originalTransform = args.DrawingSession.Transform;
+
+        try
+        {
+            var clearCanvas = true;
+            foreach (var monitor in _monitors)
+            {
+                var offsetX = (monitor.Bounds.X - _targetBounds.X) * scaleX;
+                var offsetY = (monitor.Bounds.Y - _targetBounds.Y) * scaleY;
+                args.DrawingSession.Transform =
+                    Matrix3x2.CreateScale(scaleX, scaleY) *
+                    Matrix3x2.CreateTranslation(offsetX, offsetY) *
+                    originalTransform;
+
+                WallpaperRenderer.Draw(
+                    args.DrawingSession,
+                    snapshot,
+                    _style,
+                    monitor.Bounds.Width,
+                    monitor.Bounds.Height,
+                    clearCanvas);
+
+                clearCanvas = false;
+            }
+        }
+        finally
+        {
+            args.DrawingSession.Transform = originalTransform;
+        }
     }
 }

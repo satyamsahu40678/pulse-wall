@@ -15,5 +15,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\PulseWall.Visualization\PulseWall.Visualization.csproj" />
+    <ProjectReference Include="..\..\src\PulseWall.Windows\PulseWall.Windows.csproj" />
   </ItemGroup>
 </Project>

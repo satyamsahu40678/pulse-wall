@@ -22,7 +22,7 @@ Both share the same local audio engine. Spotify, browsers, VLC, games, and other
 - Explorer WorkerW hosting for classic and raised Windows desktop hierarchies.
 - Wallpaper-only screen placement: PC screen only, Second screen only, Duplicate on each screen, and Extend across the virtual desktop.
 - Automatic fallback to the PC screen when the selected second screen disconnects.
-- Per-monitor wallpaper windows for independent placement; Windows display topology is never changed.
+- One shared Explorer-attached wallpaper surface for all modes. Duplicate repeats the composition inside each monitor region; Extend draws one continuous composition across the virtual desktop. Choosing a mode only changes the pending selection; click Apply as wallpaper to commit it. Windows display topology is never changed.
 - Persistent settings for visualizer, wallpaper screen placement, and startup preferences.
 - Optional launch-at-sign-in and restore-last-wallpaper behaviour.
 - Self-contained win-x64 single-file EXE publishing and a `make package` target.

@@ -30,12 +30,14 @@ public sealed partial class MainWindow : Window
     private WallpaperWindow? _wallpaperWindow;
     private VisualizationStyle _style = VisualizationStyle.AuroraSpectrum;
     private WallpaperDisplayMode _displayMode = WallpaperDisplayMode.Extend;
+    private WallpaperDisplayMode _activeDisplayMode = WallpaperDisplayMode.Extend;
     private DateTimeOffset _lastRender = DateTimeOffset.UtcNow;
     private bool _isBusy;
     private bool _isClosing;
     private bool _isInitializing = true;
     private bool _isSyncingWallpaperTargets;
     private bool _secondScreenFallback;
+    private string? _lastAppliedDisplayTopologySignature;
     private DateTimeOffset _captureStartedAtUtc = DateTimeOffset.MinValue;
 
     public MainWindow(bool restoreWallpaperOnStartup = false)
@@ -46,6 +48,16 @@ public sealed partial class MainWindow : Window
         _settings = _settingsStore.Load();
         _style = _settings.SelectedStyle;
         _displayMode = _settings.SelectedDisplayMode;
+        _activeDisplayMode = _settings.AppliedDisplayMode ?? _settings.SelectedDisplayMode;
+        if (restoreWallpaperOnStartup &&
+            _settings.StartWithWindows &&
+            _settings.RestoreWallpaperOnStartup &&
+            _settings.WallpaperWasActive)
+        {
+            // Startup restoration must restore the last applied layout, not a
+            // newly selected mode that the user never committed with Apply.
+            _displayMode = _activeDisplayMode;
+        }
         DisplayModeComboBox.SelectedIndex = (int)_displayMode;
 
         RefreshDisplaySummary();
@@ -67,8 +79,11 @@ public sealed partial class MainWindow : Window
         _displayRefreshTimer.IsRepeating = true;
         _displayRefreshTimer.Tick += (_, _) =>
         {
-            if (!_isClosing && !_isBusy && !_isSyncingWallpaperTargets && _wallpaperWindows.Count > 0)
+            if (!_isClosing && !_isBusy && !_isSyncingWallpaperTargets &&
+                _wallpaperWindows.Count > 0 && HasDisplayTopologyChanged())
+            {
                 _ = SynchronizeWallpaperTargetsFromTimerAsync();
+            }
         };
         _displayRefreshTimer.Start();
 
@@ -89,8 +104,9 @@ public sealed partial class MainWindow : Window
         {
             var monitors = _displayTopology.GetActiveMonitors();
             var virtualBounds = _displayTopology.GetVirtualScreenBounds();
-            var layout = DisplayModeLabel(_displayMode);
-            _secondScreenFallback = IsSecondScreenFallback(monitors);
+            var displayMode = _wallpaperWindows.Count > 0 ? _activeDisplayMode : _displayMode;
+            var layout = DisplayModeLabel(displayMode);
+            _secondScreenFallback = IsSecondScreenFallback(monitors, displayMode);
             var suffix = _secondScreenFallback ? " · second screen unavailable — using PC screen" : string.Empty;
             DisplaySummary.Text = $"{monitors.Count} connected display(s) · wallpaper: {layout}{suffix} · virtual desktop {virtualBounds.Width} × {virtualBounds.Height}";
         }
@@ -168,7 +184,7 @@ public sealed partial class MainWindow : Window
             StatusText.Text = snapshot.IsIdle ? "WALLPAPER ACTIVE" : "LIVE WALLPAPER";
             StatusIndicator.Fill = new SolidColorBrush(Color.FromArgb(255, 82, 225, 196));
             var fallbackLabel = _secondScreenFallback ? " · second screen unavailable — using PC screen" : string.Empty;
-            DisplaySummary.Text = $"{DisplayModeLabel(_displayMode)} · {_wallpaperWindows.Count} wallpaper surface(s) active{fallbackLabel}";
+            DisplaySummary.Text = $"{DisplayModeLabel(_activeDisplayMode)} · {_wallpaperWindows.Count} wallpaper surface(s) active{fallbackLabel}";
 
             var attachError = _wallpaperWindows.Values
                 .Select(window => window.LastAttachError)
@@ -233,7 +249,7 @@ public sealed partial class MainWindow : Window
         try
         {
             await StartCaptureAsync();
-            await SynchronizeWallpaperTargetsAsync();
+            await SynchronizeWallpaperTargetsAsync(_displayMode);
 
             RemoveButton.IsEnabled = _wallpaperWindows.Count > 0;
             SaveCurrentPreferences(wallpaperWasActive: _wallpaperWindows.Count > 0);
@@ -389,10 +405,10 @@ public sealed partial class MainWindow : Window
 
         _displayMode = (WallpaperDisplayMode)DisplayModeComboBox.SelectedIndex;
         SaveSettings(_settings with { SelectedDisplayMode = _displayMode });
-        SignalHint.Text = $"{DisplayModeLabel(_displayMode)} controls wallpaper placement only; Windows display settings stay unchanged.";
+        SignalHint.Text = $"{DisplayModeLabel(_displayMode)} selected. Click Apply as wallpaper to change the active layout; Windows display settings stay unchanged.";
 
-        if (_wallpaperWindows.Count > 0)
-            _ = SynchronizeWallpaperTargetsFromTimerAsync();
+        // Selection is a pending preference. The running desktop wallpaper
+        // changes only when Apply as wallpaper is pressed.
     }
 
     private static string DisplayModeLabel(WallpaperDisplayMode mode) =>
@@ -405,43 +421,56 @@ public sealed partial class MainWindow : Window
             _ => "Extend across screens"
         };
 
-    private bool IsSecondScreenFallback(IReadOnlyList<DisplayMonitor> monitors) =>
-        _displayMode == WallpaperDisplayMode.SecondScreenOnly &&
+    private static bool IsSecondScreenFallback(
+        IReadOnlyList<DisplayMonitor> monitors,
+        WallpaperDisplayMode mode) =>
+        mode == WallpaperDisplayMode.SecondScreenOnly &&
         !monitors.Any(monitor => !monitor.IsPrimary);
 
-    private IReadOnlyList<WallpaperTarget> ResolveWallpaperTargets()
+    private WallpaperTarget ResolveWallpaperTargets(WallpaperDisplayMode mode)
     {
         var monitors = _displayTopology.GetActiveMonitors();
         if (monitors.Count == 0)
             throw new InvalidOperationException("Windows did not report any active displays.");
 
-        var primary = monitors.FirstOrDefault(monitor => monitor.IsPrimary) ?? monitors[0];
-        var secondary = monitors.FirstOrDefault(monitor => !monitor.IsPrimary);
+        _secondScreenFallback = IsSecondScreenFallback(monitors, mode);
+        var virtualBounds = _displayTopology.GetVirtualScreenBounds();
+        return WallpaperTargetResolver.Resolve(monitors, mode, virtualBounds);
+    }
 
-        return _displayMode switch
+    private string GetDisplayTopologySignature()
+    {
+        var monitors = _displayTopology.GetActiveMonitors();
+        return string.Join("|", monitors
+            .OrderBy(monitor => monitor.DeviceName, StringComparer.OrdinalIgnoreCase)
+            .Select(monitor =>
+                $"{monitor.DeviceName}:{monitor.Bounds.X},{monitor.Bounds.Y}," +
+                $"{monitor.Bounds.Width}x{monitor.Bounds.Height}:{monitor.IsPrimary}"));
+    }
+
+    private bool HasDisplayTopologyChanged()
+    {
+        try
         {
-            WallpaperDisplayMode.PcScreenOnly =>
-                new[] { new WallpaperTarget("single", primary.Bounds) },
-
-            WallpaperDisplayMode.SecondScreenOnly =>
-                new[] { new WallpaperTarget("single", (secondary ?? primary).Bounds) },
-
-            WallpaperDisplayMode.Duplicate =>
-                monitors.Select(monitor =>
-                    new WallpaperTarget(monitor.DeviceName, monitor.Bounds)).ToArray(),
-
-            WallpaperDisplayMode.Extend =>
-                new[] { new WallpaperTarget("virtual", _displayTopology.GetVirtualScreenBounds()) },
-
-            _ => new[] { new WallpaperTarget("single", primary.Bounds) }
-        };
+            return !string.Equals(
+                _lastAppliedDisplayTopologySignature,
+                GetDisplayTopologySignature(),
+                StringComparison.Ordinal);
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private async Task SynchronizeWallpaperTargetsFromTimerAsync()
     {
         try
         {
-            await SynchronizeWallpaperTargetsAsync();
+            // Display topology can change while a different mode is merely
+            // selected in the UI. Hot-plug reconciliation preserves the layout
+            // that was actually applied until the user presses Apply.
+            await SynchronizeWallpaperTargetsAsync(_activeDisplayMode);
         }
         catch (Exception exception)
         {
@@ -449,7 +478,7 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private async Task SynchronizeWallpaperTargetsAsync()
+    private async Task SynchronizeWallpaperTargetsAsync(WallpaperDisplayMode mode)
     {
         if (_isSyncingWallpaperTargets || _isClosing)
             return;
@@ -457,8 +486,9 @@ public sealed partial class MainWindow : Window
         _isSyncingWallpaperTargets = true;
         try
         {
-            var targets = ResolveWallpaperTargets();
-            var desiredKeys = targets.Select(target => target.Key)
+            var resolvedTarget = ResolveWallpaperTargets(mode);
+            var targets = new[] { resolvedTarget };
+            var desiredKeys = targets.Select(item => item.Key)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
             foreach (var stale in _wallpaperWindows.Keys
@@ -475,12 +505,21 @@ public sealed partial class MainWindow : Window
                 if (_wallpaperWindows.TryGetValue(target.Key, out var existing))
                 {
                     existing.SetStyle(_style);
-                    if (!existing.SetTargetBounds(target.Bounds, out var attachError))
+                    if (!existing.SetTargetLayout(
+                            target.Bounds,
+                            target.Mode,
+                            target.Monitors,
+                            out var attachError))
                         throw new InvalidOperationException(attachError);
                     continue;
                 }
 
-                var wallpaper = new WallpaperWindow(_visualizer, _style, target.Bounds);
+                var wallpaper = new WallpaperWindow(
+                    _visualizer,
+                    _style,
+                    target.Bounds,
+                    target.Mode,
+                    target.Monitors);
                 wallpaper.Activate();
                 try
                 {
@@ -508,6 +547,8 @@ public sealed partial class MainWindow : Window
 
             UpdatePrimaryWallpaperWindow();
             RemoveButton.IsEnabled = _wallpaperWindows.Count > 0;
+            _lastAppliedDisplayTopologySignature = GetDisplayTopologySignature();
+            _activeDisplayMode = mode;
             RefreshDisplaySummary();
         }
         finally
@@ -520,8 +561,6 @@ public sealed partial class MainWindow : Window
     {
         _wallpaperWindow = _wallpaperWindows.Values.FirstOrDefault();
     }
-
-    private sealed record WallpaperTarget(string Key, DisplayBounds Bounds);
 
     private void StartupOptions_Click(object sender, RoutedEventArgs e)
     {
@@ -568,6 +607,7 @@ public sealed partial class MainWindow : Window
         {
             SelectedStyle = _style,
             SelectedDisplayMode = _displayMode,
+            AppliedDisplayMode = _activeDisplayMode,
             WallpaperWasActive = wallpaperWasActive
         });
     }
