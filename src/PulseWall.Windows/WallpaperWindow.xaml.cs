@@ -18,22 +18,22 @@ public sealed partial class WallpaperWindow : Window
         new(TaskCreationOptions.RunContinuationsAsynchronously);
     private VisualizationStyle _style;
     private DisplayBounds _targetBounds;
-    private DisplayBounds _renderBounds;
-    private bool _isExtended;
+    private WallpaperDisplayMode _displayMode;
+    private IReadOnlyList<DisplayMonitor> _monitors;
     private DateTimeOffset _lastHostCheck = DateTimeOffset.MinValue;
 
     public WallpaperWindow(
         AudioVisualizationEngine visualizer,
         VisualizationStyle style,
         DisplayBounds targetBounds,
-        DisplayBounds renderBounds,
-        bool isExtended)
+        WallpaperDisplayMode displayMode,
+        IReadOnlyList<DisplayMonitor> monitors)
     {
         _visualizer = visualizer ?? throw new ArgumentNullException(nameof(visualizer));
         _style = style;
         _targetBounds = targetBounds;
-        _renderBounds = renderBounds;
-        _isExtended = isExtended;
+        _displayMode = displayMode;
+        _monitors = monitors?.ToArray() ?? throw new ArgumentNullException(nameof(monitors));
 
         InitializeComponent();
         Title = "PulseWall Desktop Wallpaper";
@@ -84,20 +84,21 @@ public sealed partial class WallpaperWindow : Window
         WallpaperCanvas.Invalidate();
     }
 
-    public bool SetTargetBounds(
+    public bool SetTargetLayout(
         DisplayBounds targetBounds,
-        DisplayBounds renderBounds,
-        bool isExtended,
+        WallpaperDisplayMode displayMode,
+        IReadOnlyList<DisplayMonitor> monitors,
         out string error)
     {
-        var placementChanged = _targetBounds != targetBounds;
-        var renderChanged = _renderBounds != renderBounds || _isExtended != isExtended;
-        if (!placementChanged && !renderChanged)
+        var layoutChanged = _targetBounds != targetBounds ||
+                            _displayMode != displayMode ||
+                            !_monitors.SequenceEqual(monitors);
+        if (!layoutChanged)
             return EnsureAttached(out error);
 
         _targetBounds = targetBounds;
-        _renderBounds = renderBounds;
-        _isExtended = isExtended;
+        _displayMode = displayMode;
+        _monitors = monitors.ToArray();
         _desktopHost.SetTargetBounds(targetBounds);
 
         var attached = EnsureAttached(out error);
@@ -146,35 +147,43 @@ public sealed partial class WallpaperWindow : Window
             return;
 
         var snapshot = _visualizer.GetSnapshot();
-        if (!_isExtended)
+        if (_displayMode != WallpaperDisplayMode.Duplicate)
         {
+            // Extend is one composition across the full virtual desktop.
+            // PC-only and second-only are monitor-sized single surfaces.
             WallpaperRenderer.Draw(args.DrawingSession, snapshot, _style, width, height);
             return;
         }
 
-        // Each monitor owns a correctly clipped desktop surface. For Extend,
-        // draw the same virtual-desktop composition into each surface with the
-        // monitor's virtual offset translated out of view. This avoids relying
-        // on one Explorer WorkerW being large enough to cover every display.
+        // Duplicate repeats the same design once inside every physical monitor
+        // rectangle, all painted by this single desktop HWND. The layout is
+        // independent of Explorer's per-monitor WorkerW implementation.
         var scaleX = width / Math.Max(1f, _targetBounds.Width);
         var scaleY = height / Math.Max(1f, _targetBounds.Height);
-        var offsetX = (_targetBounds.X - _renderBounds.X) * scaleX;
-        var offsetY = (_targetBounds.Y - _renderBounds.Y) * scaleY;
-        var previousTransform = args.DrawingSession.Transform;
-        args.DrawingSession.Transform =
-            Matrix3x2.CreateTranslation(-offsetX, -offsetY) * previousTransform;
+        var originalTransform = args.DrawingSession.Transform;
+
         try
         {
-            WallpaperRenderer.Draw(
-                args.DrawingSession,
-                snapshot,
-                _style,
-                _renderBounds.Width * scaleX,
-                _renderBounds.Height * scaleY);
+            foreach (var monitor in _monitors)
+            {
+                var offsetX = (monitor.Bounds.X - _targetBounds.X) * scaleX;
+                var offsetY = (monitor.Bounds.Y - _targetBounds.Y) * scaleY;
+                args.DrawingSession.Transform =
+                    Matrix3x2.CreateScale(scaleX, scaleY) *
+                    Matrix3x2.CreateTranslation(offsetX, offsetY) *
+                    originalTransform;
+
+                WallpaperRenderer.Draw(
+                    args.DrawingSession,
+                    snapshot,
+                    _style,
+                    monitor.Bounds.Width,
+                    monitor.Bounds.Height);
+            }
         }
         finally
         {
-            args.DrawingSession.Transform = previousTransform;
+            args.DrawingSession.Transform = originalTransform;
         }
     }
 }
