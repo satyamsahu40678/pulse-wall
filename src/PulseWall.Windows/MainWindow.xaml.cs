@@ -336,7 +336,7 @@ public sealed partial class MainWindow : Window
         var hasPendingChanges = isApplied &&
             (_activeDisplayMode != _displayMode || _activeStyle != _style);
 
-        ApplyButton.IsEnabled = !_isBusy;
+        ApplyButton.IsEnabled = !_isBusy && (!isApplied || hasPendingChanges);
         RemoveButton.IsEnabled = hasWallpaperSurface && !_isBusy;
         ApplyButtonLabel.Text = _isBusy
             ? "Please wait…"
@@ -344,7 +344,7 @@ public sealed partial class MainWindow : Window
                 ? "Apply wallpaper"
                 : hasPendingChanges
                     ? "Apply changes"
-                    : "Apply again";
+                    : "Wallpaper applied";
 
         WallpaperStateHeading.Text = _isBusy
             ? "Updating your desktop…"
