@@ -10,6 +10,7 @@ public sealed record PulseWallSettings
     public string? AudioDeviceName { get; init; }
     public WallpaperDisplayMode SelectedDisplayMode { get; init; } = WallpaperDisplayMode.Extend;
     public WallpaperDisplayMode? AppliedDisplayMode { get; init; }
+    public VisualizationStyle? AppliedStyle { get; init; }
     public bool StartWithWindows { get; init; }
     public bool RestoreWallpaperOnStartup { get; init; }
     public bool WallpaperWasActive { get; init; }
