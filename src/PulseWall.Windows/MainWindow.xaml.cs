@@ -117,6 +117,7 @@ public sealed partial class MainWindow : Window
         var appWindow = AppWindow.GetFromWindowId(windowId);
         _appWindow = appWindow;
         appWindow.Title = "PulseWall";
+        appWindow.Resize(new Windows.Graphics.SizeInt32(1360, 860));
         appWindow.Closing += AppWindow_Closing;
         _trayIcon = new PulseWallTrayIcon(hwnd, ShowControlWindow, ExitFromTray);
 
@@ -214,15 +215,15 @@ public sealed partial class MainWindow : Window
         // audio meters/status live without drawing the same composition twice.
         if (_wallpaperWindows.Count == 0)
             PreviewCanvas.Invalidate();
-        PreviewStateText.Text = snapshot.IsIdle ? "AMBIENT ANIMATION" : "REACTING TO AUDIO";
+        PreviewStateText.Text = snapshot.IsIdle ? "Ambient animation" : "Reacting to audio";
         LevelBar.Value = Math.Clamp(snapshot.Rms * 400d, 0d, 100d);
         LevelText.Text = snapshot.Rms <= 0.00001f
-            ? "IDLE"
+            ? "Idle"
             : $"{20d * Math.Log10(snapshot.Rms):0.0} dB";
 
         if (_capture is not null && _capture.ActiveEndpointCount == 0 && _capture.LastError is not null)
         {
-            StatusText.Text = "AUDIO SCAN";
+            StatusText.Text = "Checking audio";
             StatusIndicator.Fill = new SolidColorBrush(Color.FromArgb(255, 255, 183, 112));
             SignalHint.Text = _capture.LastError;
             AudioEndpointSummary.Text = "Waiting for an available Windows playback output…";
@@ -265,7 +266,7 @@ public sealed partial class MainWindow : Window
 
         if (_wallpaperWindows.Count > 0 && _wallpaperWindows.Values.All(window => window.IsAttached))
         {
-            StatusText.Text = snapshot.IsIdle ? "WALLPAPER ACTIVE" : "LIVE WALLPAPER";
+            StatusText.Text = snapshot.IsIdle ? "Wallpaper active" : "Live wallpaper";
             StatusIndicator.Fill = new SolidColorBrush(Color.FromArgb(255, 82, 225, 196));
             var fallbackLabel = _secondScreenFallback ? " · second screen unavailable — using PC screen" : string.Empty;
             DisplaySummary.Text = $"{DisplayModeLabel(_activeDisplayMode)} · {_wallpaperWindows.Count} wallpaper surface(s) active{fallbackLabel}";
@@ -278,7 +279,7 @@ public sealed partial class MainWindow : Window
         }
         else
         {
-            StatusText.Text = "AMBIENT PREVIEW";
+            StatusText.Text = "Preview mode";
             StatusIndicator.Fill = new SolidColorBrush(Color.FromArgb(255, 112, 143, 167));
         }
     }
@@ -300,18 +301,24 @@ public sealed partial class MainWindow : Window
         UpdateWallpaperActionState();
     }
 
-    private static void SetModeButton(Button button, bool selected)
+    private void SetModeButton(Button button, bool selected)
     {
         button.Background = new SolidColorBrush(selected
-            ? Color.FromArgb(255, 20, 45, 61)
-            : Color.FromArgb(255, 17, 28, 43));
+            ? Color.FromArgb(255, 35, 60, 66)
+            : Color.FromArgb(255, 32, 43, 53));
         button.Foreground = new SolidColorBrush(selected
-            ? Color.FromArgb(255, 234, 251, 255)
-            : Color.FromArgb(255, 198, 210, 224));
+            ? Color.FromArgb(255, 241, 251, 250)
+            : Color.FromArgb(255, 217, 225, 231));
         button.BorderBrush = new SolidColorBrush(selected
-            ? Color.FromArgb(255, 59, 137, 148)
-            : Color.FromArgb(255, 34, 51, 73));
+            ? Color.FromArgb(255, 90, 157, 152)
+            : Color.FromArgb(255, 57, 71, 84));
         button.BorderThickness = new Thickness(1);
+
+        if (button.Tag is string mode)
+        {
+            var selectedMark = mode == "Orbit" ? OrbitSelectedMark : AuroraSelectedMark;
+            selectedMark.Visibility = selected ? Visibility.Visible : Visibility.Collapsed;
+        }
     }
 
     private async void ApplyButton_Click(object sender, RoutedEventArgs e)
@@ -375,13 +382,13 @@ public sealed partial class MainWindow : Window
             SignalHint.Text = _secondScreenFallback
                 ? "Second screen is not connected, so PulseWall is using the PC screen. Windows display settings were not changed."
                 : $"Applied {(_style == VisualizationStyle.NeonOrbit ? "Neon Orbit" : "Aurora Spectrum")} to {DisplayModeLabel(_displayMode)}. Windows display settings were not changed.";
-            StatusText.Text = "WALLPAPER ACTIVE";
+            StatusText.Text = "Wallpaper active";
             RefreshDisplaySummary();
         }
         catch (Exception exception)
         {
             SignalHint.Text = $"Could not apply wallpaper: {exception.Message} Audio capture remains active so the preview can still be tested.";
-            StatusText.Text = "WALLPAPER NOT APPLIED";
+            StatusText.Text = "Apply failed";
             // Keep WASAPI running when Explorer refuses the wallpaper HWND.
             // This separates the two failure domains and lets the user verify
             // loopback audio through the live preview before retrying desktop attach.
@@ -442,7 +449,7 @@ public sealed partial class MainWindow : Window
                     DispatcherQueue.TryEnqueue(() =>
                     {
                         SignalHint.Text = $"Audio stream ended: {exception.Message}";
-                        StatusText.Text = "AUDIO ERROR";
+                        StatusText.Text = "Audio error";
                     });
                 }
             }, CancellationToken.None);
