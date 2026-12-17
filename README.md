@@ -24,6 +24,7 @@ Both share the same local audio engine. Spotify, browsers, VLC, games, and other
 - Automatic fallback to the PC screen when the selected second screen disconnects.
 - One shared Explorer-attached wallpaper surface for all modes. Duplicate repeats the composition inside each monitor region; Extend draws one continuous composition across the virtual desktop. Choosing a mode only changes the pending selection; click Apply as wallpaper to commit it. Windows display topology is never changed.
 - Persistent settings for visualizer, wallpaper screen placement, and startup preferences.
+- Closing the control window hides PulseWall to the Windows notification area; the desktop wallpaper, render loop, and audio capture keep running until the user chooses Exit PulseWall from the tray menu.
 - Optional launch-at-sign-in and restore-last-wallpaper behaviour.
 - Self-contained win-x64 single-file EXE publishing and a versioned portable ZIP for rapid testing.
 - A separate release pipeline builds a per-user Windows installer, creates a GitHub Release, and attaches the installer and portable downloads.
@@ -68,7 +69,7 @@ The package script reads the root `VERSION` file. Outputs include `artifacts/Pul
 4. Click **Apply as wallpaper**. If the selected second screen is disconnected, PulseWall automatically places the wallpaper on the PC screen.
 5. Play music or a video on any active Windows output.
 6. Check the diagnostics: packet count and RMS should rise, and the detected output name should follow the audible device.
-7. Click **Remove wallpaper** to restore the normal desktop.
+7. Close the control window to keep the live wallpaper running in the background; reopen it from the PulseWall tray icon. Choose **Exit PulseWall** from the tray menu to stop the wallpaper and restore the normal desktop, or click **Remove wallpaper** while the control window is open.
 
 ## Troubleshooting audio
 
