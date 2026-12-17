@@ -31,6 +31,7 @@ public sealed partial class MainWindow : Window
     private Task? _captureReader;
     private WallpaperWindow? _wallpaperWindow;
     private VisualizationStyle _style = VisualizationStyle.AuroraSpectrum;
+    private VisualizationStyle _activeStyle = VisualizationStyle.AuroraSpectrum;
     private WallpaperDisplayMode _displayMode = WallpaperDisplayMode.Extend;
     private WallpaperDisplayMode _activeDisplayMode = WallpaperDisplayMode.Extend;
     private DateTimeOffset _lastRender = DateTimeOffset.UtcNow;
@@ -53,6 +54,7 @@ public sealed partial class MainWindow : Window
 
         _settings = _settingsStore.Load();
         _style = _settings.SelectedStyle;
+        _activeStyle = _settings.AppliedStyle ?? _settings.SelectedStyle;
         _displayMode = _settings.SelectedDisplayMode;
         _activeDisplayMode = _settings.AppliedDisplayMode ?? _settings.SelectedDisplayMode;
         if (restoreWallpaperOnStartup &&
@@ -63,16 +65,18 @@ public sealed partial class MainWindow : Window
             // Startup restoration must restore the last applied layout, not a
             // newly selected mode that the user never committed with Apply.
             _displayMode = _activeDisplayMode;
+            _style = _activeStyle;
         }
         DisplayModeComboBox.SelectedIndex = (int)_displayMode;
 
         RefreshDisplaySummary();
         SetModeButton(AuroraButton, _style == VisualizationStyle.AuroraSpectrum);
         SetModeButton(OrbitButton, _style == VisualizationStyle.NeonOrbit);
-        StyleLabel.Text = _style == VisualizationStyle.NeonOrbit ? "NEON ORBIT" : "AURORA SPECTRUM";
+        StyleLabel.Text = _style == VisualizationStyle.NeonOrbit ? "Neon Orbit" : "Aurora Spectrum";
         LaunchAtStartupCheckBox.IsChecked = _settings.StartWithWindows;
         RestoreWallpaperCheckBox.IsChecked = _settings.RestoreWallpaperOnStartup;
         _isInitializing = false;
+        UpdateWallpaperActionState();
 
         _renderTimer = DispatcherQueue.CreateTimer();
         _renderTimer.Interval = TimeSpan.FromTicks(TimeSpan.TicksPerSecond / 60);
@@ -117,7 +121,7 @@ public sealed partial class MainWindow : Window
         _trayIcon = new PulseWallTrayIcon(hwnd, ShowControlWindow, ExitFromTray);
 
         var titleBar = appWindow.TitleBar;
-        var chrome = Color.FromArgb(255, 7, 11, 20);
+        var chrome = Color.FromArgb(255, 22, 29, 39);
         var activeText = Color.FromArgb(255, 244, 248, 255);
         titleBar.ExtendsContentIntoTitleBar = false;
         titleBar.BackgroundColor = chrome;
@@ -291,11 +295,9 @@ public sealed partial class MainWindow : Window
         SetModeButton(AuroraButton, _style == VisualizationStyle.AuroraSpectrum);
         SetModeButton(OrbitButton, _style == VisualizationStyle.NeonOrbit);
         StyleLabel.Text = _style == VisualizationStyle.NeonOrbit ? "NEON ORBIT" : "AURORA SPECTRUM";
-        foreach (var wallpaper in _wallpaperWindows.Values)
-            wallpaper.SetStyle(_style);
-
         SaveSettings(_settings with { SelectedStyle = _style });
         PreviewCanvas.Invalidate();
+        UpdateWallpaperActionState();
     }
 
     private static void SetModeButton(Button button, bool selected)
@@ -317,22 +319,59 @@ public sealed partial class MainWindow : Window
         await ApplyWallpaperAsync();
     }
 
+    private bool IsWallpaperApplied =>
+        _wallpaperWindows.Count > 0 && _wallpaperWindows.Values.All(window => window.IsAttached);
+
+    private void UpdateWallpaperActionState()
+    {
+        var hasWallpaperSurface = _wallpaperWindows.Count > 0;
+        var isApplied = IsWallpaperApplied;
+        var hasPendingChanges = isApplied &&
+            (_activeDisplayMode != _displayMode || _activeStyle != _style);
+
+        ApplyButton.IsEnabled = !_isBusy;
+        RemoveButton.IsEnabled = hasWallpaperSurface && !_isBusy;
+        ApplyButtonLabel.Text = _isBusy
+            ? "Please wait…"
+            : !isApplied
+                ? "Apply wallpaper"
+                : hasPendingChanges
+                    ? "Apply changes"
+                    : "Apply again";
+
+        WallpaperStateHeading.Text = _isBusy
+            ? "Updating your desktop…"
+            : !hasWallpaperSurface
+                ? "No wallpaper applied"
+                : isApplied
+                    ? "Wallpaper is applied"
+                    : "Wallpaper needs attention";
+
+        WallpaperStateSummary.Text = _isBusy
+            ? "PulseWall is updating the desktop wallpaper surface."
+            : !hasWallpaperSurface
+                ? "Your normal Windows wallpaper is visible. Apply a wallpaper when you are ready."
+                : !isApplied
+                    ? "The wallpaper surface is not currently attached to the desktop. Remove it or try applying again."
+                    : $"{(_activeStyle == VisualizationStyle.NeonOrbit ? "Neon Orbit" : "Aurora Spectrum")} · {DisplayModeLabel(_activeDisplayMode)}. " +
+                      (hasPendingChanges ? "You have unapplied changes." : "Your live wallpaper is running behind desktop icons.");
+    }
+
     private async Task ApplyWallpaperAsync()
     {
         if (_isBusy || _isClosing)
             return;
 
         _isBusy = true;
-        ApplyButton.IsEnabled = false;
+        UpdateWallpaperActionState();
         SignalHint.Text = "Starting audio capture and applying your wallpaper…";
 
         try
         {
             await StartCaptureAsync();
-            await SynchronizeWallpaperTargetsAsync(_displayMode);
+            await SynchronizeWallpaperTargetsAsync(_displayMode, _style);
 
-            RemoveButton.IsEnabled = _wallpaperWindows.Count > 0;
-            SaveCurrentPreferences(wallpaperWasActive: _wallpaperWindows.Count > 0);
+            SaveCurrentPreferences(wallpaperWasActive: IsWallpaperApplied);
             SignalHint.Text = _secondScreenFallback
                 ? "Second screen is not connected, so PulseWall is using the PC screen. Windows display settings were not changed."
                 : $"Applied {(_style == VisualizationStyle.NeonOrbit ? "Neon Orbit" : "Aurora Spectrum")} to {DisplayModeLabel(_displayMode)}. Windows display settings were not changed.";
@@ -346,12 +385,12 @@ public sealed partial class MainWindow : Window
             // Keep WASAPI running when Explorer refuses the wallpaper HWND.
             // This separates the two failure domains and lets the user verify
             // loopback audio through the live preview before retrying desktop attach.
-            SaveCurrentPreferences(wallpaperWasActive: false);
+            SaveCurrentPreferences(wallpaperWasActive: IsWallpaperApplied);
         }
         finally
         {
-            ApplyButton.IsEnabled = true;
             _isBusy = false;
+            UpdateWallpaperActionState();
         }
     }
 
@@ -421,7 +460,7 @@ public sealed partial class MainWindow : Window
             return;
 
         _isBusy = true;
-        RemoveButton.IsEnabled = false;
+        UpdateWallpaperActionState();
         try
         {
             foreach (var wallpaper in _wallpaperWindows.Values.ToArray())
@@ -441,6 +480,8 @@ public sealed partial class MainWindow : Window
         finally
         {
             _isBusy = false;
+            RefreshDisplaySummary();
+            UpdateWallpaperActionState();
         }
     }
 
@@ -485,10 +526,11 @@ public sealed partial class MainWindow : Window
 
         _displayMode = (WallpaperDisplayMode)DisplayModeComboBox.SelectedIndex;
         SaveSettings(_settings with { SelectedDisplayMode = _displayMode });
-        SignalHint.Text = $"{DisplayModeLabel(_displayMode)} selected. Click Apply as wallpaper to change the active layout; Windows display settings stay unchanged.";
+        SignalHint.Text = $"{DisplayModeLabel(_displayMode)} selected. Apply changes to update the desktop; Windows display settings stay unchanged.";
+        UpdateWallpaperActionState();
 
         // Selection is a pending preference. The running desktop wallpaper
-        // changes only when Apply as wallpaper is pressed.
+        // changes only when Apply is pressed.
     }
 
     private static string DisplayModeLabel(WallpaperDisplayMode mode) =>
@@ -550,7 +592,7 @@ public sealed partial class MainWindow : Window
             // Display topology can change while a different mode is merely
             // selected in the UI. Hot-plug reconciliation preserves the layout
             // that was actually applied until the user presses Apply.
-            await SynchronizeWallpaperTargetsAsync(_activeDisplayMode);
+            await SynchronizeWallpaperTargetsAsync(_activeDisplayMode, _activeStyle);
         }
         catch (Exception exception)
         {
@@ -558,7 +600,7 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private async Task SynchronizeWallpaperTargetsAsync(WallpaperDisplayMode mode)
+    private async Task SynchronizeWallpaperTargetsAsync(WallpaperDisplayMode mode, VisualizationStyle style)
     {
         if (_isSyncingWallpaperTargets || _isClosing)
             return;
@@ -584,7 +626,7 @@ public sealed partial class MainWindow : Window
             {
                 if (_wallpaperWindows.TryGetValue(target.Key, out var existing))
                 {
-                    existing.SetStyle(_style);
+                    existing.SetStyle(style);
                     if (!existing.SetTargetLayout(
                             target.Bounds,
                             target.Mode,
@@ -596,7 +638,7 @@ public sealed partial class MainWindow : Window
 
                 var wallpaper = new WallpaperWindow(
                     _visualizer,
-                    _style,
+                    style,
                     target.Bounds,
                     target.Mode,
                     target.Monitors);
@@ -615,7 +657,7 @@ public sealed partial class MainWindow : Window
                             _wallpaperWindows.Remove(target.Key);
 
                         UpdatePrimaryWallpaperWindow();
-                        RemoveButton.IsEnabled = _wallpaperWindows.Count > 0;
+                        UpdateWallpaperActionState();
                     };
                 }
                 catch
@@ -626,10 +668,11 @@ public sealed partial class MainWindow : Window
             }
 
             UpdatePrimaryWallpaperWindow();
-            RemoveButton.IsEnabled = _wallpaperWindows.Count > 0;
             _lastAppliedDisplayTopologySignature = GetDisplayTopologySignature();
             _activeDisplayMode = mode;
+            _activeStyle = style;
             RefreshDisplaySummary();
+            UpdateWallpaperActionState();
         }
         finally
         {
@@ -688,6 +731,7 @@ public sealed partial class MainWindow : Window
             SelectedStyle = _style,
             SelectedDisplayMode = _displayMode,
             AppliedDisplayMode = _activeDisplayMode,
+            AppliedStyle = _activeStyle,
             WallpaperWasActive = wallpaperWasActive
         });
     }
