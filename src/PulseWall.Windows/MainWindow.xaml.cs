@@ -295,7 +295,7 @@ public sealed partial class MainWindow : Window
 
         SetModeButton(AuroraButton, _style == VisualizationStyle.AuroraSpectrum);
         SetModeButton(OrbitButton, _style == VisualizationStyle.NeonOrbit);
-        StyleLabel.Text = _style == VisualizationStyle.NeonOrbit ? "NEON ORBIT" : "AURORA SPECTRUM";
+        StyleLabel.Text = _style == VisualizationStyle.NeonOrbit ? "Neon Orbit" : "Aurora Spectrum";
         SaveSettings(_settings with { SelectedStyle = _style });
         PreviewCanvas.Invalidate();
         UpdateWallpaperActionState();
@@ -477,7 +477,7 @@ public sealed partial class MainWindow : Window
             await StopCaptureAsync();
             SaveCurrentPreferences(wallpaperWasActive: false);
             SignalHint.Text = "Wallpaper removed. The normal Windows wallpaper is visible again.";
-            StatusText.Text = "AMBIENT PREVIEW";
+            StatusText.Text = "Preview mode";
             RefreshDisplaySummary();
         }
         catch (Exception exception)
