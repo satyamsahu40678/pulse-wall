@@ -117,7 +117,7 @@ public sealed partial class MainWindow : Window
         var appWindow = AppWindow.GetFromWindowId(windowId);
         _appWindow = appWindow;
         appWindow.Title = "PulseWall";
-        appWindow.Resize(new Windows.Graphics.SizeInt32(1360, 860));
+        appWindow.Resize(new global::Windows.Graphics.SizeInt32(1360, 860));
         appWindow.Closing += AppWindow_Closing;
         _trayIcon = new PulseWallTrayIcon(hwnd, ShowControlWindow, ExitFromTray);
 
