@@ -110,7 +110,7 @@
                                         <TextBlock Text="Wide bars and flowing waveforms"
                                                    FontSize="10" Foreground="#B5C5C9" />
                                     </StackPanel>
-                                    <TextBlock Grid.Column="2" Text="✓" Foreground="#8CE6D5"
+                                    <TextBlock x:Name="AuroraSelectedMark" Grid.Column="2" Text="✓" Foreground="#8CE6D5"
                                                FontSize="16" VerticalAlignment="Center" />
                                 </Grid>
                             </Button>
@@ -145,8 +145,8 @@
                                         <TextBlock Text="Circular spectrum and particles"
                                                    FontSize="10" Foreground="#A5B2BE" />
                                     </StackPanel>
-                                    <TextBlock Grid.Column="2" Text="○" Foreground="#A5B2BE"
-                                               FontSize="16" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="OrbitSelectedMark" Grid.Column="2" Text="✓" Foreground="#8CE6D5"
+                                               FontSize="16" VerticalAlignment="Center" Visibility="Collapsed" />
                                 </Grid>
                             </Button>
                         </StackPanel>
@@ -316,7 +316,7 @@
                                              Value="0" Height="5"
                                              Foreground="#78DCCB" Background="#34424D" />
                                 <TextBlock x:Name="LevelText" Grid.Column="1"
-                                           Text="IDLE" Foreground="#AAB8C3"
+                                           Text="Idle" Foreground="#AAB8C3"
                                            FontSize="9" VerticalAlignment="Center" />
                             </Grid>
                             <TextBlock x:Name="AudioDiagnosticsText"
